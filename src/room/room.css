@@ -139,6 +139,15 @@
 .room-label.is-lit::before {
   background: #1a1206;
 }
+/* The book's live-site link reads as an action, not another CV section. */
+.room-label.is-live {
+  color: #1a1206;
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.room-label.is-live::before {
+  background: #1a1206;
+}
 .room-label:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 3px;

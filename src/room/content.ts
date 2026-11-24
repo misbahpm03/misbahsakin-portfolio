@@ -45,6 +45,9 @@ export type SectionId =
   | 'polaroids'
   | 'phone';
 
+/** The deployed portfolio. Shared by the book object and the SEO build. */
+export const SITE_URL = 'https://misbahsakin.vercel.app';
+
 export const PROFILE = {
   name: 'Md Misbahul Islam',
   role: 'Product Manager',

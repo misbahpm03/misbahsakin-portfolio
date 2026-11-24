@@ -10,7 +10,7 @@ import {
   useTexture,
 } from '@react-three/drei';
 import * as THREE from 'three';
-import { NAV_LABEL, SECTION_ORDER, type SectionId } from './content';
+import { NAV_LABEL, SECTION_ORDER, SITE_URL, type SectionId } from './content';
 import { LOGOS } from './logos';
 
 /**
@@ -614,6 +614,7 @@ function Window({ still }: { still: boolean }) {
 function Ink({
   children,
   position,
+  rotation,
   size = 0.05,
   color = '#1E2A31',
   anchorX = 'left',
@@ -621,6 +622,8 @@ function Ink({
 }: {
   children: string;
   position: [number, number, number];
+  /** Small text lying flat on a surface needs to face up, not at the camera. */
+  rotation?: [number, number, number];
   size?: number;
   color?: string;
   anchorX?: 'left' | 'center' | 'right';
@@ -630,6 +633,7 @@ function Ink({
     <Text
       font={FONT_MONO}
       position={position}
+      rotation={rotation}
       fontSize={size}
       color={color}
       anchorX={anchorX}
@@ -1251,6 +1255,84 @@ function Phone() {
         <planeGeometry args={[0.13, 0.26]} />
         <meshStandardMaterial color="#123A2C" emissive="#4FD199" emissiveIntensity={0.5} />
       </mesh>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * The portfolio, bound in hardback, lying on the desk
+ * ------------------------------------------------------------------ */
+
+/**
+ * A tenth clickable thing, but not a tenth section: it opens the live site
+ * rather than a drawer, and is deliberately absent from SECTION_ORDER so the
+ * arrow keys still walk the same nine CV sections.
+ */
+function PortfolioBook({ active }: { active: SectionId | null }) {
+  const C = usePalette();
+  const [hovered, setHovered] = React.useState(false);
+
+  React.useEffect(() => {
+    document.body.style.cursor = hovered ? 'pointer' : 'auto';
+    return () => {
+      document.body.style.cursor = 'auto';
+    };
+  }, [hovered]);
+
+  const visit = () => {
+    window.open(SITE_URL, '_blank', 'noopener,noreferrer');
+  };
+  const over = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    setHovered(true);
+  };
+  const out = () => setHovered(false);
+
+  return (
+    <group
+      position={[0.58, 0.79, -0.4]}
+      rotation={[0, -0.2, 0]}
+      onClick={(e) => {
+        e.stopPropagation();
+        visit();
+      }}
+      onPointerOver={over}
+      onPointerOut={out}
+    >
+      {/* pages, boards and a dark cloth spine */}
+      <Box position={[0, 0.026, 0]} size={[0.3, 0.052, 0.22]} color="#E8E2D4" />
+      <Box position={[0, 0.055, 0]} size={[0.312, 0.01, 0.232]} color={hovered ? '#B8894A' : '#6E3F2E'} />
+      <Box position={[-0.152, 0.028, 0]} size={[0.014, 0.056, 0.222]} color="#4A2C24" />
+      {/* amber band and a ribbon poking out of the far edge */}
+      <Box position={[0, 0.061, -0.045]} size={[0.312, 0.003, 0.03]} color={C.amber} edge={false} />
+      <Box position={[0.095, 0.061, 0.135]} size={[0.016, 0.002, 0.055]} color="#C0793F" edge={false} />
+      <Ink rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.063, 0.03]} size={0.026} color="#F4EFE4" anchorX="center">
+        PORTFOLIO
+      </Ink>
+      <Ink rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.063, 0.075]} size={0.012} color="#CDBFA8" anchorX="center">
+        misbahsakin.vercel.app
+      </Ink>
+
+      {/* Nudged over the book's left edge: a centred label collides with the
+          phone's Contact pill at every viewport width. */}
+      <Html position={[-0.24, 0.3, 0]} center zIndexRange={[20, 0]} wrapperClass="room-label-wrap">
+        <button
+          type="button"
+          className={`room-label is-live${active ? ' is-away' : ''}`}
+          tabIndex={active ? -1 : 0}
+          aria-label="Open the live portfolio at misbahsakin.vercel.app in a new tab"
+          onClick={(e) => {
+            e.stopPropagation();
+            visit();
+          }}
+          onPointerEnter={() => setHovered(true)}
+          onPointerLeave={() => setHovered(false)}
+          onFocus={() => setHovered(true)}
+          onBlur={() => setHovered(false)}
+        >
+          Live
+        </button>
+      </Html>
     </group>
   );
 }
@@ -1878,8 +1960,9 @@ export function Room({
       <directionalLight position={[-5, 3.4, 2.5]} intensity={C.sun.intensity} color={C.sun.color} />
 
       {scenery}
-      {/* Outside every Hotspot: a click on the toy is play, not navigation. */}
+      {/* Outside every Hotspot: the toy is play, the book is a link. */}
       <DeskToy still={reducedMotion} />
+      <PortfolioBook active={active} />
 
       {/* Grounds the furniture. Without it everything hovers a millimetre
           off the floor, which is the tell that a room is not a room. */}

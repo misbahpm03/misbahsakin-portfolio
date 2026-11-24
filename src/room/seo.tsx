@@ -9,7 +9,7 @@
 import { CaseStudyBody } from './CaseStudy';
 import { Blocks } from './Panel';
 import { FlatFallback } from './RoomPortfolio';
-import { CASE_STUDIES, PROFILE, SECTIONS, SECTION_ORDER } from './content';
+import { CASE_STUDIES, PROFILE, SECTIONS, SECTION_ORDER, SITE_URL } from './content';
 
 /**
  * `plain` keeps react-router out of the server render entirely.
@@ -88,4 +88,4 @@ export const PAGES = [
   })),
 ];
 
-export { PROFILE };
+export { PROFILE, SITE_URL };

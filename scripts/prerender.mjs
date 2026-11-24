@@ -24,22 +24,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(root, 'build');
 const TMP = join(root, '.ssr-tmp');
 
-// The domain every canonical, sitemap entry, og:url and og:image is stamped
-// with. Order of preference:
-//   1. SITE_URL, for a custom domain you set yourself
-//   2. Vercel's own production URL, provided at build time — so a fresh deploy
-//      is correct with zero configuration, and stays correct if the project is
-//      renamed
-//   3. a sensible default for local builds
-// Everything in index.html is written against PLACEHOLDER and swapped to SITE
-// below, so there is one domain to change and it lives here.
-const PLACEHOLDER = 'https://misbahsakin.vercel.app';
-const SITE =
-  process.env.SITE_URL ||
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
-    `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
-  'https://misbahsakin.vercel.app';
-
 /* 1. Build the SEO entry for Node. Vite handles the CSS imports that plain
       node cannot parse. Use the project-local binary with the Node that runs
       this script: `npx vite` could resolve or download a different Vite in a
@@ -63,7 +47,19 @@ const entry = ['seo.mjs', 'seo.js']
   .find((f) => existsSync(f));
 if (!entry) throw new Error('prerender: no SSR entry emitted in .ssr-tmp');
 
-const { SeoDocument, PAGES } = await import(pathToFileURL(entry).href);
+const { SeoDocument, PAGES, SITE_URL } = await import(pathToFileURL(entry).href);
+
+// The domain every canonical, sitemap entry, og:url and og:image is stamped
+// with. The default comes from content.ts — the same constant the book in the
+// room links to — so a new domain only has to be changed in one place.
+// An explicit SITE_URL or Vercel's production URL still wins at deploy time.
+const PLACEHOLDER = SITE_URL;
+const SITE =
+  process.env.SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
+    `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
+  SITE_URL;
+
 // Render once per URL: a work/<slug> page needs its own case-study body, and
 // /message needs its own contact copy. Only the CV pages share a body.
 const markupFor = (slug) => renderToStaticMarkup(React.createElement(SeoDocument, { slug }));
