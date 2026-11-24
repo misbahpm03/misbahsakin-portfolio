@@ -90,6 +90,39 @@ const stableLabelBox = (page) =>
       }),
   );
 
+/**
+ * Locate the desk toy on screen. It is the only thing outside a Hotspot that
+ * sets a pointer cursor, so scan the desk area beside the phone and ignore
+ * points belonging to one of the nine labelled objects.
+ */
+const findToy = async (page) => {
+  await page.waitForFunction(() => document.querySelectorAll('.room-label').length === 9, null, {
+    timeout: 20000,
+  });
+  await stableLabelBox(page); // camera at home, not mid-flight
+  const { labels, phone } = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('.room-label')];
+    const centre = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    };
+    return {
+      labels: nodes.map(centre),
+      phone: centre(nodes.find((el) => el.textContent.trim() === 'Contact')),
+    };
+  });
+  for (let dy = -30; dy <= 90; dy += 20) {
+    for (let dx = 20; dx <= 180; dx += 20) {
+      const x = Math.round(phone.x + dx);
+      const y = Math.round(phone.y + dy);
+      if (labels.some((l) => Math.hypot(l.x - x, l.y - y) < 55)) continue;
+      await page.mouse.move(x, y);
+      if ((await page.evaluate(() => document.body.style.cursor)) === 'pointer') return { x, y };
+    }
+  }
+  return null;
+};
+
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
 
 /* ---- desktop ---- */
@@ -293,7 +326,46 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   });
   ok('reduced motion opens the section', await r.locator('.room-sheet.is-open').count() === 1);
   ok('reduced motion fades rather than teleporting', fade > 4, `${fade} distinct opacities`);
+
+  // The toy holds a static tilted pose under reduced motion: it changes on
+  // click, but must not keep moving afterwards.
+  await r.keyboard.press('Escape');
+  await closed(r);
+  await settledTransform(r, '.room-sheet');
+  const toy = await findToy(r);
+  if (toy) {
+    const clip = { x: toy.x - 70, y: toy.y - 60, width: 140, height: 110 };
+    await r.mouse.click(toy.x, toy.y);
+    await r.waitForTimeout(120);
+    const a = await r.screenshot({ clip });
+    await r.waitForTimeout(250);
+    const b = await r.screenshot({ clip });
+    ok('reduced motion holds the toy still', a.equals(b));
+  }
   await r.close();
+}
+
+/* ---- the desk toy: play, not navigation ---- */
+{
+  const p = await browser.newPage({ viewport: { width: 1440, height: 850 }, deviceScaleFactor: 2 });
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await p.goto(URL, { waitUntil: 'load' });
+  const toy = await findToy(p);
+  ok('the desk toy is discoverable', !!toy, JSON.stringify(toy));
+  if (toy) {
+    const clip = { x: toy.x - 70, y: toy.y - 60, width: 140, height: 110 };
+    const before = await p.screenshot({ clip });
+    await p.mouse.click(toy.x, toy.y);
+    await p.waitForTimeout(220);
+    const after = await p.screenshot({ clip });
+    ok('clicking the toy swings it', !before.equals(after));
+    ok('the toy does not open or close a drawer',
+       new globalThis.URL(p.url()).pathname === '/' && !(await p.locator('.room-sheet.is-open').count()));
+    ok('the toy click raises no errors', errs.length === 0, errs.join(' | '));
+  }
+  await p.close();
 }
 
 /* ---- no WebGL ---- */

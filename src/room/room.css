@@ -637,7 +637,9 @@
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--chalk);
-  opacity: 0.45;
+  /* The boot line is only on screen for a moment, but it still has to be
+     readable in day mode — 0.45 landed under the AA contrast threshold. */
+  opacity: 0.78;
 }
 @keyframes room-boot-glow {
   0%, 100% { opacity: 0.35; transform: scale(0.9); }

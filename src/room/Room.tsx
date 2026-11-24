@@ -266,6 +266,14 @@ const SHAFT_RAMP: [number, string][] = [
   [0.35, 'rgba(90,90,90,1)'],
   [1, 'rgba(255,255,255,1)'],
 ];
+/** Steam is faint at the mug, fades in, then vanishes before the ceiling. */
+const STEAM_RAMP: [number, string][] = [
+  [0, 'rgba(255,255,255,0)'],
+  [0.4, 'rgba(255,255,255,0.7)'],
+  [1, 'rgba(255,255,255,0)'],
+];
+/** One shared warm colour, so the rug pool texture is never rebuilt. */
+const RUG_POOL = 'rgba(240,180,87,0.6)';
 
 /** A vertical alpha ramp. Light with a hard edge reads as a solid object. */
 function useRampTexture(stops: [number, string][]) {
@@ -510,8 +518,52 @@ function Shell() {
   );
 }
 
+/**
+ * A few lit windows in the city. Each brightens on its own slow cycle, so the
+ * skyline feels occupied without turning into a screensaver. Nine tiny quads,
+ * one useFrame, and nothing at all in day mode.
+ */
+function SkylineLights({
+  buildings,
+  still,
+}: {
+  buildings: { x: number; h: number }[];
+  still: boolean;
+}) {
+  const mats = React.useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  useFrame((state) => {
+    if (still) return;
+    const t = state.clock.elapsedTime;
+    mats.current.forEach((m, i) => {
+      if (!m) return;
+      const phase = t * (0.3 + (i % 4) * 0.08) + i * 1.9;
+      m.opacity = 0.16 + Math.max(0, Math.sin(phase)) * 0.52;
+    });
+  });
+  return (
+    <group>
+      {buildings.map((b, i) => (
+        <mesh key={i} position={[b.x * 0.74 + 0.025, -0.575 + b.h * 0.55, 0.021]}>
+          <planeGeometry args={[0.02, 0.015]} />
+          <meshBasicMaterial
+            ref={(m) => {
+              mats.current[i] = m;
+            }}
+            color="#F0B457"
+            transparent
+            opacity={0.4}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 /** Night city outside, so the room is somewhere and not nowhere. */
-function Window() {
+function Window({ still }: { still: boolean }) {
   const C = usePalette();
   const buildings = React.useMemo(
     () =>
@@ -533,6 +585,7 @@ function Window() {
           <meshStandardMaterial color={C.skyline} />
         </mesh>
       ))}
+      {C.lampOn && <SkylineLights buildings={buildings} still={still} />}
       <mesh position={[0.52, 0.3, 0.03]}>
         <circleGeometry args={[0.14, 20]} />
         <meshStandardMaterial color={C.orb} emissive={C.orb} emissiveIntensity={C.orbGlow} />
@@ -1054,6 +1107,17 @@ function Desk() {
       {/* stacked books, lying flat */}
       <Box position={[1.16, 0.815, -1.12]} rotation={[0, 0.12, 0]} size={[0.3, 0.04, 0.23]} color="#3F5E77" shadow />
       <Box position={[1.16, 0.852, -1.1]} rotation={[0, -0.06, 0]} size={[0.29, 0.035, 0.22]} color="#7A4A54" shadow />
+
+      {/* an open notebook behind the papers, with a pen laid across it */}
+      <Box position={[-1.05, 0.802, -1.07]} rotation={[0, -0.16, 0]} size={[0.36, 0.012, 0.27]} color="#D8D2C6" />
+      <Box position={[-1.05, 0.81, -1.07]} rotation={[0, -0.16, 0]} size={[0.34, 0.006, 0.25]} color="#F1ECE0" edge={false} />
+      <Cylinder
+        position={[-1.04, 0.82, -1.06]}
+        rotation={[0, 0, Math.PI / 2.6]}
+        size={[0.006, 0.006, 0.27, 8]}
+        color="#B8894A"
+        edge={false}
+      />
     </group>
   );
 }
@@ -1125,22 +1189,33 @@ function Glow({ coarse, gpu }: { coarse: boolean; gpu: GpuInfo }) {
   );
 }
 
-function Plant() {
+function Plant({ still }: { still: boolean }) {
+  const leaves = React.useRef<THREE.Group>(null);
+  useFrame((state) => {
+    if (still || !leaves.current) return;
+    // Derived from elapsed time, never accumulated, so the sway is the same
+    // at 30fps and 120fps and never drifts away from the pot.
+    const t = state.clock.elapsedTime;
+    leaves.current.rotation.z = Math.sin(t * 0.55) * 0.045;
+    leaves.current.rotation.x = Math.cos(t * 0.42) * 0.025;
+  });
   return (
     <group position={[-4.1, 0, -0.3]}>
       <Cylinder position={[0, 0.22, 0]} size={[0.26, 0.19, 0.44, 14]} color="#7A4A32" />
       <Cylinder position={[0, 0.58, 0]} size={[0.025, 0.03, 0.32, 8]} color="#3E6B42" edge={false} />
-      {[
-        [0.2, 0.86, 0.34],
-        [-0.22, 0.92, -0.3],
-        [0.05, 1.05, 0.1],
-      ].map(([x, y, z], i) => (
-        <mesh key={i} position={[x, y, z]} rotation={[0.4 * i, i, 0.3]}>
-          <sphereGeometry args={[0.24, 8, 6]} />
-          <meshStandardMaterial color="#3E6B42" flatShading roughness={1} {...FACE_OFFSET} />
-          <Outline threshold={40} color="#5E9463" />
-        </mesh>
-      ))}
+      <group ref={leaves}>
+        {[
+          [0.2, 0.86, 0.34],
+          [-0.22, 0.92, -0.3],
+          [0.05, 1.05, 0.1],
+        ].map(([x, y, z], i) => (
+          <mesh key={i} position={[x, y, z]} rotation={[0.4 * i, i, 0.3]}>
+            <sphereGeometry args={[0.24, 8, 6]} />
+            <meshStandardMaterial color="#3E6B42" flatShading roughness={1} {...FACE_OFFSET} />
+            <Outline threshold={40} color="#5E9463" />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }
@@ -1221,6 +1296,75 @@ function DeskBounce() {
         map={pool}
         transparent
         opacity={0.5}
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </mesh>
+  );
+}
+
+/** Steam from the mug on the desk: three faint ribbons, not a particle system. */
+function Steam({ still }: { still: boolean }) {
+  const ramp = useRampTexture(STEAM_RAMP);
+  const ribbons = React.useRef<(THREE.Mesh | null)[]>([]);
+  const mats = React.useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  useFrame((state) => {
+    if (still) return;
+    const t = state.clock.elapsedTime;
+    for (let i = 0; i < 3; i++) {
+      const mesh = ribbons.current[i];
+      const mat = mats.current[i];
+      if (!mesh || !mat) continue;
+      const phase = (t * 0.26 + i * 0.34) % 1;
+      mesh.position.y = 0.96 + phase * 0.3;
+      mesh.position.x = 0.42 + Math.sin(t * 0.7 + i * 2) * 0.018 * phase;
+      mat.opacity = 0.17 * Math.sin(phase * Math.PI);
+    }
+  });
+  if (!ramp) return null;
+  return (
+    <group>
+      {[0, 1, 2].map((i) => (
+        <mesh
+          key={i}
+          ref={(el) => {
+            ribbons.current[i] = el;
+          }}
+          position={[0.42, 0.96, -0.6]}
+          renderOrder={3}
+        >
+          <planeGeometry args={[0.075, 0.26]} />
+          <meshBasicMaterial
+            ref={(m) => {
+              mats.current[i] = m;
+            }}
+            color="#DCE6E4"
+            transparent
+            opacity={0.1}
+            alphaMap={ramp}
+            side={THREE.DoubleSide}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** A warm spill on the rug beneath the lamp, tying the furniture to the light. */
+function RugPool() {
+  const pool = usePoolTexture(RUG_POOL);
+  if (!pool) return null;
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[1.0, 0.02, 0.15]} renderOrder={1}>
+      <planeGeometry args={[2.5, 2.1]} />
+      <meshBasicMaterial
+        map={pool}
+        transparent
+        opacity={0.2}
         blending={THREE.AdditiveBlending}
         depthWrite={false}
         toneMapped={false}
@@ -1346,9 +1490,186 @@ function Atmosphere({ coarse, still, gpu }: { coarse: boolean; still: boolean; g
   return (
     <>
       {C.lampOn && <DeskBounce />}
+      {C.lampOn && <RugPool />}
       <WindowShaft />
+      {C.lampOn && <Steam still={still} />}
       {C.lampOn && <Dust count={count} still={still} />}
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Desk toy — a click-to-swing Newton's cradle
+ * ------------------------------------------------------------------ */
+
+const TOY_X = [-0.188, -0.094, 0, 0.094, 0.188];
+const TOY_STRING = 0.34;
+const TOY_PIVOT = 0.42;
+const TOY_POS: [number, number, number] = [1.28, 0.79, -0.5];
+
+let toyAudio: AudioContext | null = null;
+/** A soft tick on impact. Created on the first click, so autoplay rules are fine. */
+function toyTick() {
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    toyAudio ??= new Ctor();
+    if (toyAudio.state === 'suspended') void toyAudio.resume();
+    const ctx = toyAudio;
+    const at = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(920, at);
+    osc.frequency.exponentialRampToValueAtTime(340, at + 0.055);
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.05, at + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.075);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + 0.08);
+  } catch {
+    /* sound is a bonus; a blocked AudioContext must not break the toy */
+  }
+}
+
+/**
+ * A real desk toy, not a tenth section: pointer-only, like dragging to look
+ * around. Its pointer handlers stop propagation so a click here opens no
+ * drawer — and, more importantly, never reaches the canvas's onPointerMissed
+ * and closes one that is already open.
+ */
+function DeskToy({ still }: { still: boolean }) {
+  const C = usePalette();
+  const pivots = React.useRef<(THREE.Group | null)[]>([]);
+  const swing = React.useRef({ side: -1, t: Math.PI / 2, amp: 0.34, running: false });
+  const [hovered, setHovered] = React.useState(false);
+
+  React.useEffect(() => {
+    document.body.style.cursor = hovered ? 'pointer' : 'auto';
+    return () => {
+      document.body.style.cursor = 'auto';
+    };
+  }, [hovered]);
+
+  // A pose derived from the swing state, never accumulated: the same at any
+  // frame rate. Under reduced motion it is simply held still.
+  const setPose = React.useCallback(() => {
+    const s = swing.current;
+    pivots.current.forEach((g, i) => {
+      if (!g) return;
+      g.rotation.z = i === (s.side < 0 ? 0 : 4) ? s.side * s.amp * Math.sin(s.t) : 0;
+    });
+  }, []);
+
+  const strike = React.useCallback(
+    (ball: number) => {
+      const s = swing.current;
+      s.side = ball <= 2 ? -1 : 1;
+      s.amp = 0.34;
+      s.t = Math.PI / 2;
+      s.running = !still;
+      setPose();
+      toyTick();
+    },
+    [setPose, still],
+  );
+
+  useFrame((_, delta) => {
+    const s = swing.current;
+    if (!s.running || still) return;
+    s.t += Math.min(delta, 0.05) * 2.6;
+    if (s.t >= Math.PI) {
+      s.t -= Math.PI;
+      s.amp *= 0.82;
+      s.side = s.side < 0 ? 1 : -1;
+      toyTick();
+      if (s.amp < 0.03) {
+        s.running = false;
+        s.amp = 0;
+      }
+    }
+    setPose();
+  });
+
+  const over = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    setHovered(true);
+  };
+  const out = () => setHovered(false);
+
+  return (
+    <group
+      position={TOY_POS}
+      onClick={(e) => {
+        e.stopPropagation();
+        strike(2);
+      }}
+      onPointerOver={over}
+      onPointerOut={out}
+    >
+      {/* base and two A-frames */}
+      <Box size={[0.5, 0.02, 0.2]} position={[0, 0.01, 0]} color="#2E3940" />
+      {[-0.085, 0.085].map((z) => (
+        <group key={z}>
+          <Box position={[-0.22, 0.21, z]} rotation={[0, 0, 0.09]} size={[0.014, 0.42, 0.014]} color="#2E3940" />
+          <Box position={[0.22, 0.21, z]} rotation={[0, 0, -0.09]} size={[0.014, 0.42, 0.014]} color="#2E3940" />
+          <Box position={[0, TOY_PIVOT, z]} size={[0.45, 0.012, 0.012]} color="#3C4A53" />
+        </group>
+      ))}
+      {/* Transparent catch plane behind the balls: clicking the frame still
+          counts as a hit, so it cannot close an open drawer. */}
+      <mesh
+        position={[0, 0.22, -0.11]}
+        onClick={(e) => {
+          e.stopPropagation();
+          strike(2);
+        }}
+        onPointerOver={over}
+        onPointerOut={out}
+      >
+        <planeGeometry args={[0.5, 0.44]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+      {TOY_X.map((x, i) => (
+        <group
+          key={i}
+          position={[x, TOY_PIVOT, 0]}
+          ref={(el) => {
+            pivots.current[i] = el;
+          }}
+        >
+          <Cylinder
+            position={[0, -TOY_STRING / 2, 0]}
+            size={[0.0025, 0.0025, TOY_STRING, 6]}
+            color={C.chalk}
+            edge={false}
+          />
+          <mesh
+            position={[0, -TOY_STRING, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              strike(i);
+            }}
+            onPointerOver={over}
+            onPointerOut={out}
+          >
+            <sphereGeometry args={[0.045, 10, 7]} />
+            <meshStandardMaterial
+              color="#C9A24A"
+              metalness={0.35}
+              roughness={0.5}
+              emissive={hovered ? C.amber : '#000000'}
+              emissiveIntensity={hovered ? 0.35 : 0}
+              {...FACE_OFFSET}
+            />
+            <Outline threshold={25} color={C.edge} />
+          </mesh>
+        </group>
+      ))}
+    </group>
   );
 }
 
@@ -1522,16 +1843,16 @@ export function Room({
     () => (
       <>
         <Shell />
-        <Window />
+        <Window still={reducedMotion} />
         <Desk />
         <Lamp coarse={isCoarse} />
-        <Plant />
+        <Plant still={reducedMotion} />
         <React.Suspense fallback={null}>
           <FramedPhoto />
         </React.Suspense>
       </>
     ),
-    [isCoarse],
+    [isCoarse, reducedMotion],
   );
 
   return (
@@ -1557,6 +1878,8 @@ export function Room({
       <directionalLight position={[-5, 3.4, 2.5]} intensity={C.sun.intensity} color={C.sun.color} />
 
       {scenery}
+      {/* Outside every Hotspot: a click on the toy is play, not navigation. */}
+      <DeskToy still={reducedMotion} />
 
       {/* Grounds the furniture. Without it everything hovers a millimetre
           off the floor, which is the tell that a room is not a room. */}
