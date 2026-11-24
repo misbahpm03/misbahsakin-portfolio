@@ -30,13 +30,21 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
   const [sent, setSent] = React.useState(false);
   const dialog = React.useRef<HTMLDivElement>(null);
   const firstField = React.useRef<HTMLInputElement>(null);
+  const successHeading = React.useRef<HTMLHeadingElement>(null);
 
   React.useEffect(() => {
     if (!open) return;
     setSent(false);
     setErrors({});
-    firstField.current?.focus({ preventScroll: true });
   }, [open]);
+
+  // Keep focus inside whichever view is mounted: the form on open (including
+  // reopening after a success), and the success heading once the form is gone.
+  React.useEffect(() => {
+    if (!open) return;
+    if (sent) successHeading.current?.focus({ preventScroll: true });
+    else firstField.current?.focus({ preventScroll: true });
+  }, [open, sent]);
 
   // Escape closes, and Tab cycles inside the dialog while it is open.
   React.useEffect(() => {
@@ -48,8 +56,10 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
         return;
       }
       if (e.key !== 'Tab' || !dialog.current) return;
-      const items = dialog.current.querySelectorAll<HTMLElement>(
-        'input, textarea, button, a[href]',
+      // Honeypot and other hidden nodes must never become trap boundaries.
+      const focusable = 'a[href], button, input:not([type="hidden"]), textarea, [tabindex]:not([tabindex="-1"])';
+      const items = Array.from(dialog.current.querySelectorAll<HTMLElement>(focusable)).filter(
+        (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled') && !el.closest('[aria-hidden="true"]'),
       );
       if (!items.length) return;
       const first = items[0];
@@ -71,8 +81,14 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
     setErrors((x) => ({ ...x, [k]: undefined, _submit: undefined }));
   };
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // Honeypot: a field people never see, so only a bot fills it. Act as if
+    // it sent, so the bot has no signal to adapt to.
+    if ((e.currentTarget.elements.namedItem('company') as HTMLInputElement | null)?.value) {
+      setSent(true);
+      return;
+    }
     const found = validate(fields);
     if (Object.keys(found).length) {
       setErrors(found);
@@ -104,6 +120,15 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
     }
   }
 
+  const common = (k: keyof Fields, hint: string) => ({
+    value: fields[k],
+    onChange: set(k),
+    placeholder: hint,
+    'aria-invalid': errors[k] ? ('true' as const) : undefined,
+    'aria-describedby': errors[k] ? `brief-${k}-error` : undefined,
+    className: 'brief-input',
+  });
+
   const field = (
     k: keyof Fields,
     label: string,
@@ -113,17 +138,13 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
   ) => (
     <label className="brief-field">
       <span className="brief-label">{label}</span>
-      <Tag
-        {...(Tag === 'input' ? { type, ref: k === 'name' ? firstField : undefined } : { rows: 5 })}
-        value={fields[k]}
-        onChange={set(k)}
-        placeholder={hint}
-        aria-invalid={errors[k] ? 'true' : undefined}
-        aria-describedby={errors[k] ? `brief-${k}-error` : undefined}
-        className="brief-input"
-      />
+      {Tag === 'textarea' ? (
+        <textarea rows={5} {...common(k, hint)} />
+      ) : (
+        <input type={type} ref={k === 'name' ? firstField : undefined} {...common(k, hint)} />
+      )}
       {errors[k] && (
-        <span className="brief-error" id={`brief-${k}-error`}>
+        <span className="brief-error" id={`brief-${k}-error`} role="alert">
           {errors[k]}
         </span>
       )}
@@ -157,7 +178,7 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
         {sent ? (
           <div className="brief-in brief-done">
             <p className="room-eyebrow">Sent</p>
-            <h2>That reached me</h2>
+            <h2 ref={successHeading} tabIndex={-1}>That reached me</h2>
             <p className="room-lede">
               I usually reply within 24 to 48 hours. If it is urgent,{' '}
               <a href={`mailto:${contactConfig.email}`}>email me directly</a>.
@@ -177,8 +198,16 @@ export function Brief({ open, onClose }: { open: boolean; onClose: () => void })
 
             {field('name', 'Name', 'Who is writing')}
             {field('email', 'Email', 'Where I should reply', 'input', 'email')}
-            {field('subject', 'Subject', 'Optional')}
+            {field('subject', 'Subject (optional)', 'What it is about')}
             {field('message', 'Brief', 'Goals, timeline, what is in your way', 'textarea')}
+
+            <input
+              name="company"
+              className="brief-trap"
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+            />
 
             {errors._submit && (
               <p className="brief-error brief-error-submit" role="alert">

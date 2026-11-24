@@ -10,19 +10,14 @@
   font-display: swap;
   src: url('/fonts/unbounded-800.woff2') format('woff2');
 }
+/* Manrope is a variable font: one file covers every weight, so it is
+   declared once with a range rather than downloaded again per weight. */
 @font-face {
   font-family: 'Manrope';
   font-style: normal;
-  font-weight: 400;
+  font-weight: 200 800;
   font-display: swap;
-  src: url('/fonts/manrope-400.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Manrope';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url('/fonts/manrope-600.woff2') format('woff2');
+  src: url('/fonts/manrope.woff2') format('woff2');
 }
 @font-face {
   font-family: 'DM Mono';
@@ -46,8 +41,16 @@
   --paper: #f2eee4;
   --ink: #16232a;
   --ink-soft: #5c6c74;
-  /* amber is unreadable on cream; this is its ink-side counterpart */
-  --rust: #b0541f;
+  /* amber is unreadable on cream; this is its ink-side counterpart.
+     Dark enough to pass AA at the 10px eyebrow size. */
+  --rust: #9c4718;
+  --muted: rgba(237, 233, 224, 0.72);
+  --accent-ink: var(--amber);
+  --line: rgba(237, 233, 224, 0.14);
+  --label-ink: #ede9e0;
+  --label-bg: rgba(10, 16, 20, 0.62);
+  --label-line: rgba(237, 233, 224, 0.2);
+  --head-fade: rgba(8, 13, 16, 0.78);
   --display: 'Unbounded', ui-sans-serif, system-ui, sans-serif;
   --body: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --mono: 'DM Mono', ui-monospace, SFMono-Regular, monospace;
@@ -60,54 +63,85 @@
   font-family: var(--body);
 }
 
+/* z-index 0 makes the canvas its own stacking context, so the in-room
+   labels (drei Html, z up to 20) stay under the header, drawer and dialog
+   instead of floating over the brief form. */
+/* Day: the same room with the lights reversed. Only chrome tokens change;
+   the drawer and the brief are paper in both. */
+.room-root[data-theme='day'] {
+  --void: #e9e4da;
+  --chalk: #16232a;
+  --muted: rgba(22, 35, 42, 0.68);
+  --accent-ink: var(--rust);
+  --line: rgba(22, 35, 42, 0.12);
+  --label-ink: #16232a;
+  --label-bg: rgba(250, 248, 243, 0.78);
+  --label-line: rgba(22, 35, 42, 0.16);
+  --head-fade: rgba(233, 228, 218, 0.85);
+}
+.room-root[data-theme='day'] .room-label,
+.room-root[data-theme='day'] .room-act {
+  box-shadow: 0 4px 14px rgba(40, 30, 15, 0.1);
+}
+
 .room-canvas {
   position: absolute;
   inset: 0;
+  z-index: 0;
 }
 
-/* ---- floating labels in the scene ---- */
+/* ---- floating labels in the scene ----
+   Small glass pills rather than shouting display caps: they read as UI, so
+   it is obvious what can be clicked, and they stay out of the picture's way.
+   Amber is kept for the state that matters — the one under the pointer. */
 .room-label-wrap {
   pointer-events: none;
 }
-/* The display face, so an object's name in the room and its title in the
-   drawer are recognisably the same thing. Unbounded is wide, so this runs
-   smaller and tighter than the mono it replaced or the long labels collide.
-   Amber at rest: it is the room's accent, already used for the line under the
-   name, and it lifts off the dark far better than dimmed chalk did. */
 .room-label {
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 12px;
-  letter-spacing: 0.1em;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--amber);
-  opacity: 0.92;
+  color: var(--label-ink);
   white-space: nowrap;
-  text-shadow:
-    0 1px 0 rgba(0, 0, 0, 0.9),
-    0 2px 12px rgba(0, 0, 0, 0.95);
-  transition: opacity 0.25s ease, color 0.25s ease, transform 0.25s ease,
-    visibility 0.3s;
+  background: var(--label-bg);
+  border: 1px solid var(--label-line);
+  border-radius: 999px;
+  padding: 6px 12px 6px 10px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease,
+    transform 0.2s ease, opacity 0.25s ease, visibility 0.3s;
   user-select: none;
-
   /* the wrapper turns pointer events off; the label itself takes them back */
   pointer-events: auto;
   cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 4px 6px;
-  margin: -4px -6px;
-  font-kerning: none;
+}
+.room-label::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex: none;
 }
 .room-label.is-lit {
-  opacity: 1;
-  color: #FFF3DC;
-  transform: translateY(-1px);
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a1206;
+  transform: translateY(-2px);
+}
+.room-label.is-lit::before {
+  background: #1a1206;
 }
 .room-label:focus-visible {
   outline: 2px solid var(--amber);
-  outline-offset: 2px;
-  border-radius: 3px;
+  outline-offset: 3px;
 }
 /* visibility, not just opacity: an opacity-0 label is still in the
    accessibility tree, and still announced. */
@@ -118,34 +152,117 @@
 }
 
 /* ---- page chrome ---- */
+/* A full-width bar: who this is on the left, what you can do on the right.
+   The gradient keeps the name legible over whatever the camera is looking
+   at — zoomed into the laptop, the roadmap used to show through it. */
 .room-header {
   position: absolute;
   top: 0;
   left: 0;
-  padding: 28px 32px;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 24px 28px 40px 32px;
   z-index: 3;
   pointer-events: none;
+  background: linear-gradient(to bottom, var(--head-fade) 0%, transparent 100%);
 }
-.room-header h1 {
+.room-id h1,
+.room-fallback-head h1 {
   font-family: var(--display);
   font-weight: 800;
-  font-size: clamp(16px, 1.7vw, 23px);
+  font-size: clamp(17px, 1.7vw, 23px);
   letter-spacing: -0.01em;
   line-height: 1.15;
   margin: 0;
-  text-shadow:
-    1px 1px 0 rgba(240, 180, 87, 0.34),
-    2px 2px 0 rgba(0, 0, 0, 0.55),
-    3px 3px 0 rgba(0, 0, 0, 0.4),
-    4px 5px 14px rgba(0, 0, 0, 0.75);
 }
-.room-header p {
+.room-id p,
+.room-fallback-head p {
   font-family: var(--mono);
   font-size: 11px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--amber);
-  margin: 9px 0 0;
+  color: var(--accent-ink);
+  margin: 8px 0 0;
+}
+/* Zoomed in, the camera is right up against busy surfaces (the roadmap sits
+   behind the laptop), so the name gets a near-solid backing. */
+.room-header.is-focused {
+  background: linear-gradient(to bottom, var(--void) 0%, var(--head-fade) 62%, transparent 100%);
+  transition: background 0.4s ease;
+}
+.room-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.room-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4fc38a;
+  box-shadow: 0 0 0 3px rgba(79, 195, 138, 0.18);
+}
+
+.room-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  flex: none;
+}
+.room-act {
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--chalk);
+  text-decoration: none;
+  background: var(--label-bg);
+  border: 1px solid var(--label-line);
+  border-radius: 999px;
+  padding: 10px 16px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+.room-act:hover {
+  border-color: var(--amber);
+}
+.room-act-primary {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a1206;
+}
+.room-act-primary:hover {
+  background: #f6c574;
+}
+.room-act:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+.room-theme {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.room-theme svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .room-cue {
@@ -155,9 +272,9 @@
   z-index: 3;
   font-family: var(--mono);
   font-size: 11px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  opacity: 0.42;
+  color: var(--muted);
   transition: opacity 0.5s ease;
   pointer-events: none;
   margin: 0;
@@ -176,8 +293,8 @@
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--chalk);
-  background: none;
-  border: 1px solid rgba(237, 233, 224, 0.24);
+  background: var(--label-bg);
+  border: 1px solid var(--label-line);
   border-radius: 999px;
   padding: 9px 18px;
   cursor: pointer;
@@ -185,14 +302,14 @@
 }
 .room-reset:hover {
   border-color: var(--amber);
-  color: var(--amber);
 }
 .room-reset:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 3px;
 }
 
-/* Keyboard and small-screen route into the same nine sections. */
+/* Small-screen route into the same nine sections: one row that scrolls
+   sideways, so the room keeps most of the screen. */
 .room-nav {
   position: absolute;
   left: 0;
@@ -200,29 +317,37 @@
   bottom: 0;
   z-index: 3;
   display: none;
-  flex-wrap: wrap;
-  gap: 1px;
-  background: rgba(237, 233, 224, 0.14);
-  border-top: 1px solid rgba(237, 233, 224, 0.14);
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: var(--void);
+  border-top: 1px solid var(--line);
+}
+.room-nav::-webkit-scrollbar {
+  display: none;
 }
 .room-nav button {
-  flex: 1 1 33%;
-  background: var(--void);
+  flex: none;
+  background: var(--label-bg);
   color: var(--chalk);
-  border: 0;
+  border: 1px solid var(--label-line);
+  border-radius: 999px;
   font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: 11px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  padding: 13px 4px;
+  padding: 9px 14px;
   cursor: pointer;
 }
 .room-nav button.is-active {
-  color: var(--amber);
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a1206;
 }
 .room-nav button:focus-visible {
   outline: 2px solid var(--amber);
-  outline-offset: -3px;
+  outline-offset: 2px;
 }
 
 /* ---- the drawer ---- */
@@ -250,13 +375,23 @@
   color: var(--ink);
   z-index: 5;
   transform: translateX(100%);
-  transition: transform 0.75s cubic-bezier(0.45, 0, 0.55, 1);
+  /* Hidden, not just off-screen: visibility removes the whole subtree —
+     including its links — from the tab order while the drawer is closed.
+     Flipping it after the slide keeps the closing animation visible. */
+  visibility: hidden;
+  transition:
+    transform 0.75s cubic-bezier(0.45, 0, 0.55, 1),
+    visibility 0s linear 0.75s;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: 72px;
 }
 .room-sheet.is-open {
   transform: none;
+  visibility: visible;
+  transition:
+    transform 0.75s cubic-bezier(0.45, 0, 0.55, 1),
+    visibility 0s;
 }
 /* The amber cap. An inset shadow stays put while the panel scrolls without a
    sticky child, which Chrome would re-solve on every frame of the slide. */
@@ -314,12 +449,7 @@
   letter-spacing: -0.02em;
   line-height: 1.18;
   margin: 0 0 24px;
-  text-shadow:
-    1px 1px 0 rgba(176, 84, 31, 0.3),
-    2px 2px 0 rgba(176, 84, 31, 0.24),
-    3px 3px 0 rgba(176, 84, 31, 0.17),
-    4px 4px 0 rgba(176, 84, 31, 0.1),
-    5px 6px 12px rgba(22, 35, 42, 0.16);
+  text-shadow: 2px 2px 0 rgba(156, 71, 24, 0.18);
 }
 .room-lede {
   font-size: 17px;
@@ -462,6 +592,12 @@
   font-size: 18px;
   color: var(--ink);
   text-decoration: none;
+  /* it is a <button> for the brief, an <a> for the rest: same row either way */
+  width: 100%;
+  text-align: left;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
 }
 .room-reach small {
   font-family: var(--mono);
@@ -471,7 +607,7 @@
   color: var(--ink-soft);
 }
 .room-reach:hover {
-  color: #b4562c;
+  color: var(--rust);
 }
 .room-reach:focus-visible {
   outline: 2px solid var(--amber);
@@ -535,11 +671,16 @@
   text-transform: uppercase;
   color: var(--chalk);
 }
+/* Absolutely filling the fixed, overflow-hidden root and scrolling itself:
+   as a static block it overflowed the root and was clipped, so the page
+   could not be scrolled at all. */
 .room-fallback {
-  position: static;
   display: block;
-  min-height: 100vh;
+  /* undo the shared rule's centring: Chrome now honours justify-items in
+     block layout, which shrink-wrapped and centred every child */
+  place-items: normal;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 48px 24px 80px;
   text-transform: none;
   letter-spacing: normal;
@@ -556,33 +697,248 @@
   font-size: 25px;
   line-height: 1.25;
   margin: 46px 0 6px;
-  text-shadow:
-    1px 1px 0 rgba(240, 180, 87, 0.28),
-    2px 2px 0 rgba(0, 0, 0, 0.5),
-    3px 4px 12px rgba(0, 0, 0, 0.6);
+  margin-top: 6px;
+}
+.room-fallback section {
+  scroll-margin-top: 80px;
+}
+.room-fallback .room-eyebrow {
+  color: var(--accent-ink);
+  margin: 56px 0 0;
 }
 .room-fallback .room-entry,
 .room-fallback .room-reach,
 .room-fallback .room-stats {
-  border-color: rgba(237, 233, 224, 0.16);
+  border-color: var(--line);
+}
+.room-fallback .room-stats {
+  background: var(--line);
+}
+.room-fallback .room-stat {
+  background: var(--void);
+}
+.room-fallback .room-stat b {
+  color: var(--accent-ink);
+  text-shadow: none;
+}
+.room-fallback .room-lede,
+.room-fallback .room-entry li {
+  color: var(--chalk);
+  opacity: 0.88;
 }
 .room-fallback .room-when,
 .room-fallback .room-stat span,
-.room-fallback .room-reach small {
-  color: #9aa8b0;
+.room-fallback .room-reach small,
+.room-fallback .room-steps small {
+  color: var(--muted);
 }
 .room-fallback .room-chip {
-  border-color: rgba(237, 233, 224, 0.24);
+  color: var(--chalk);
+  background: var(--label-bg);
+  border: 1px solid var(--line);
 }
 .room-fallback .room-reach {
   color: var(--chalk);
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+}
+.room-fallback-head {
+  padding-top: 8px;
+}
+
+/* /cv: a sticky bar with the same actions as the room's header */
+.room-cv {
+  padding-top: 0;
+}
+.room-cv-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 -24px;
+  padding: 14px 24px;
+  background: var(--void);
+  border-bottom: 1px solid var(--line);
+}
+
+/* drawer foot: carry on to the neighbouring section without closing */
+.room-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 36px 0 0;
+}
+.room-steps button,
+.room-steps a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  font-family: var(--body);
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--ink);
+  background: rgba(22, 35, 42, 0.04);
+  border: 1px solid rgba(22, 35, 42, 0.12);
+  border-radius: 6px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+.room-steps .is-next {
+  grid-column: 2;
+  text-align: right;
+  align-items: flex-end;
+}
+.room-steps button:hover,
+.room-steps a:hover {
+  border-color: var(--rust);
+  background: #fff;
+}
+.room-steps button:focus-visible,
+.room-steps a:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+.room-steps small {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* "Read the case study" under each project */
+.room-more {
+  display: inline-block;
+  margin: 10px 0 6px;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--rust);
+  border-bottom: 1px solid currentColor;
+}
+.room-fallback .room-more {
+  color: var(--accent-ink);
+}
+
+/* ---- case-study pages (/work/<slug>) — the /cv shell, plus media ---- */
+.case {
+  padding-top: 28px;
+}
+.case .room-eyebrow {
+  margin: 0 0 14px;
+}
+.case .room-eyebrow a {
+  border-bottom: 1px solid currentColor;
+}
+.case .room-stats {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  margin-top: 28px;
+}
+.case .room-entry h2 {
+  margin-bottom: 10px;
+}
+.case-title {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(30px, 5vw, 46px);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.case-tagline {
+  font-size: 19px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 12px 0 20px;
+}
+.case-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 28px;
+}
+.case-badge {
+  color: var(--chalk);
+  border: 1px solid var(--label-line);
+  background: var(--label-bg);
+  border-radius: 999px;
+  padding: 5px 11px;
+}
+.case-cover,
+.case-gallery a {
+  display: block;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.case-cover img,
+.case-gallery img {
+  width: 100%;
+  height: auto;
+}
+.case-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  margin-top: 28px;
+}
+.case-video {
+  aspect-ratio: 16 / 9;
+  margin-top: 32px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #000;
+}
+.case-video iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+/* dev-only: what is still to add, and where */
+.case-slot {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  padding: 16px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  border: 1.5px dashed var(--label-line);
+  border-radius: 8px;
+}
+.case-slot.is-wide {
+  min-height: 260px;
+  margin-top: 28px;
+}
+.case-steps a {
+  color: var(--chalk);
+  background: var(--label-bg);
+  border-color: var(--line);
+}
+.case-steps a:hover {
+  background: var(--label-bg);
+  border-color: var(--amber);
 }
 
 @media (max-width: 980px) {
   .room-nav {
     display: flex;
   }
-  /* The nav below already names all six; floating labels only collide here. */
+  /* The nav below already names all nine; floating labels only collide here. */
   .room-label-wrap {
     display: none;
   }
@@ -590,20 +946,35 @@
   .room-reset {
     display: none;
   }
-  /* nine sections wrap to three rows, so the canvas has to clear all of it */
+  /* the nav is one scrolling row; the canvas only has to clear that */
   .room-canvas {
-    bottom: 124px;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+  }
+  .room-header {
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 16px 34px;
+  }
+  .room-status {
+    display: none;
+  }
+  .room-id p {
+    letter-spacing: 0.08em;
+  }
+  .room-act {
+    padding: 9px 13px;
+    font-size: 12.5px;
+  }
+  .room-theme {
+    width: 34px;
+    height: 34px;
+    padding: 0;
   }
   .room-sheet-in {
     padding: 34px 22px 0;
   }
   .room-sheet h2 {
     font-size: 26px;
-    text-shadow:
-      1px 1px 0 rgba(176, 84, 31, 0.3),
-      2px 2px 0 rgba(176, 84, 31, 0.2),
-      3px 3px 0 rgba(176, 84, 31, 0.12),
-      4px 5px 10px rgba(22, 35, 42, 0.15);
   }
   .room-stats {
     grid-template-columns: 1fr;
@@ -619,15 +990,19 @@
   .room-canvas {
     transition: none;
   }
+  .room-canvas canvas {
+    animation: none;
+  }
   .room-sheet {
     transform: none;
     opacity: 0;
     visibility: hidden;
-    transition: opacity 0.2s linear, visibility 0.2s linear;
+    transition: opacity 0.2s linear, visibility 0s linear 0.2s;
   }
   .room-sheet.is-open {
     opacity: 1;
     visibility: visible;
+    transition: opacity 0.2s linear, visibility 0s;
   }
   .room-scrim {
     transition: opacity 0.2s linear;
@@ -697,11 +1072,7 @@
   letter-spacing: -0.02em;
   line-height: 1.2;
   margin: 0 0 14px;
-  text-shadow:
-    1px 1px 0 rgba(176, 84, 31, 0.3),
-    2px 2px 0 rgba(176, 84, 31, 0.2),
-    3px 3px 0 rgba(176, 84, 31, 0.12),
-    4px 5px 10px rgba(22, 35, 42, 0.15);
+  text-shadow: 2px 2px 0 rgba(156, 71, 24, 0.18);
 }
 .brief .room-lede {
   font-size: 15px;
@@ -734,7 +1105,7 @@
   resize: vertical;
 }
 .brief-input::placeholder {
-  color: rgba(22, 35, 42, 0.38);
+  color: rgba(22, 35, 42, 0.55);
 }
 .brief-input:focus {
   outline: none;
@@ -750,6 +1121,13 @@
   font-size: 13px;
   color: #96331c;
   margin-top: 6px;
+}
+.brief-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
 .brief-error-submit {
   margin: 4px 0 14px;
@@ -770,7 +1148,7 @@
   transition: background 0.2s, transform 0.2s;
 }
 .brief-send:hover:not(:disabled) {
-  background: #b0541f;
+  background: var(--rust);
   transform: translateY(-1px);
 }
 .brief-send:disabled {
@@ -790,7 +1168,7 @@
 }
 .brief-alt a,
 .brief-done a {
-  color: #b0541f;
+  color: var(--rust);
 }
 .brief-done {
   text-align: center;

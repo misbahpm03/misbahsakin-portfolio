@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Panel, Blocks } from './Panel';
 import { Brief } from './Brief';
 import { BY_SLUG, NAV_LABEL, PROFILE, SECTIONS, SECTION_ORDER, type SectionId } from './content';
@@ -7,14 +7,144 @@ import './room.css';
 
 const Room = React.lazy(() => import('./Room').then((m) => ({ default: m.Room })));
 
-function usePrefersReducedMotion() {
-  const [reduced, setReduced] = React.useState(false);
+export type Theme = 'night' | 'day';
+const THEME_KEY = 'room-theme';
+
+/**
+ * Day or night. First visits open in day; an explicit choice is remembered.
+ * index.html applies the same rule before first paint so nobody sees a flash
+ * of the wrong background.
+ */
+export function useTheme() {
+  const [theme, setTheme] = React.useState<Theme>(() => {
+    if (typeof window === 'undefined') return 'night';
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'day' || saved === 'night') return saved;
+    } catch {
+      /* storage blocked: fall through to the default */
+    }
+    return 'day';
+  });
   React.useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'day' ? '#E9E4DA' : '#080D10');
+  }, [theme]);
+  const toggle = React.useCallback(() => {
+    setTheme((t) => {
+      const next = t === 'day' ? 'night' : 'day';
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        /* the choice just will not survive a reload */
+      }
+      return next;
+    });
+  }, []);
+  return [theme, toggle] as const;
+}
+
+/**
+ * The name stays fixed so the pressed state is what tells you the mode:
+ * "Dark mode, not pressed" in day, "Dark mode, pressed" at night.
+ */
+function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+  const day = theme === 'day';
+  return (
+    <button
+      type="button"
+      className="room-act room-theme"
+      onClick={onToggle}
+      aria-label="Dark mode"
+      aria-pressed={!day}
+      title="Toggle dark mode"
+    >
+      {day ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2" />
+          <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+/**
+ * The three things a recruiter came for, always one click away: the CV as a
+ * page, the résumé, and a way to get in touch. Plus the light switch.
+ */
+export function HeaderActions({
+  theme,
+  onToggle,
+  onContact,
+  inRoom,
+}: {
+  theme: Theme;
+  onToggle: () => void;
+  onContact: () => void;
+  inRoom: boolean;
+}) {
+  return (
+    <div className="room-actions">
+      {inRoom ? (
+        <Link className="room-act" to="/cv">
+          Quick read
+        </Link>
+      ) : (
+        <Link className="room-act" to="/">
+          ← The room
+        </Link>
+      )}
+      <a className="room-act" href={PROFILE.resume} target="_blank" rel="noopener noreferrer">
+        Résumé
+      </a>
+      <button type="button" className="room-act room-act-primary" onClick={onContact}>
+        Contact
+      </button>
+      <ThemeToggle theme={theme} onToggle={onToggle} />
+    </div>
+  );
+}
+
+function Identity() {
+  return (
+    <div className="room-id">
+      <h1>{PROFILE.name}</h1>
+      <p>
+        {PROFILE.role} · B2B SaaS &amp; Fintech · Dhaka
+      </p>
+      <span className="room-status">
+        <i aria-hidden="true" /> Open to product roles
+      </span>
+    </div>
+  );
+}
+
+function usePrefersReducedMotion() {
+  // Read the preference synchronously: starting at false and flipping in an
+  // effect let one frame of motion through before the setting was honoured.
+  const [reduced, setReduced] = React.useState(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const apply = () => setReduced(mq.matches);
     apply();
-    mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
+    // Safari < 14 only has the deprecated addListener/removeListener pair.
+    if (mq.addEventListener) {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+    mq.addListener(apply);
+    return () => mq.removeListener(apply);
   }, []);
   return reduced;
 }
@@ -22,10 +152,13 @@ function usePrefersReducedMotion() {
 function hasWebGL() {
   try {
     const canvas = document.createElement('canvas');
-    return !!(
-      window.WebGLRenderingContext &&
-      (canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
-    );
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    const supported = !!(window.WebGLRenderingContext && gl);
+    // Browsers cap live WebGL contexts (~16) and the room immediately creates
+    // another one. Drop the probe's context so the real canvas never hits the
+    // limit (or has the oldest context, ours, silently stolen from it).
+    (gl as WebGLRenderingContext | null)?.getExtension('WEBGL_lose_context')?.loseContext();
+    return supported;
   } catch {
     return false;
   }
@@ -37,22 +170,20 @@ function hasWebGL() {
  * previews, and what fills the screen while the 3D chunk downloads — so a slow
  * connection gets the CV to read instead of the word "loading".
  */
-export function SeoBody({ plain = false }: { plain?: boolean }) {
+export function SeoBody({ plain = false, onBrief }: { plain?: boolean; onBrief?: () => void }) {
   return (
     <div className="room-fallback-in">
-      <header className="room-header" style={{ position: 'static', padding: 0 }}>
+      <header className="room-fallback-head">
         <h1>{PROFILE.name}</h1>
         <p>
           {PROFILE.role} · {PROFILE.place}
         </p>
       </header>
       {SECTION_ORDER.map((id) => (
-        <section key={id}>
+        <section key={id} id={SECTIONS[id].slug}>
+          <p className="room-eyebrow">{NAV_LABEL[id]}</p>
           <h2>{SECTIONS[id].title}</h2>
-          <p className="room-eyebrow" style={{ color: '#9aa8b0' }}>
-            {SECTIONS[id].object}
-          </p>
-          <Blocks blocks={SECTIONS[id].blocks} plain={plain} />
+          <Blocks blocks={SECTIONS[id].blocks} plain={plain} onBrief={onBrief} />
         </section>
       ))}
     </div>
@@ -73,13 +204,58 @@ function RoomLoading() {
   );
 }
 
-/** Same content, no canvas: readable on anything, and what crawlers get. */
-export function FlatFallback({ plain = false }: { plain?: boolean }) {
+/**
+ * Same content, no canvas: readable on anything, and what crawlers get.
+ *
+ * The optional brief props let the app open the dialog over the flat page too
+ * (notably for /message on a device without WebGL). The pre-render passes only
+ * `plain`, so its HTML stays exactly the readable CV with no hidden form.
+ */
+export function FlatFallback({
+  plain = false,
+  briefOpen = false,
+  onBrief,
+  onCloseBrief,
+}: {
+  plain?: boolean;
+  briefOpen?: boolean;
+  onBrief?: () => void;
+  onCloseBrief?: () => void;
+}) {
   return (
     <div className="room-root">
       <div className="room-fallback">
-        <SeoBody plain={plain} />
+        <SeoBody plain={plain} onBrief={onBrief} />
       </div>
+      {onCloseBrief && <Brief open={briefOpen} onClose={onCloseBrief} />}
+    </div>
+  );
+}
+
+/**
+ * /cv — the whole CV as one scrolling page, for anyone who wants the
+ * thirty-second read rather than the walk. Same content source as the room.
+ */
+export function QuickRead() {
+  const [theme, toggleTheme] = useTheme();
+  const [briefOpen, setBriefOpen] = React.useState(false);
+  React.useEffect(() => {
+    document.title = `CV — ${PROFILE.name}`;
+  }, []);
+  return (
+    <div className="room-root" data-theme={theme}>
+      <div className="room-fallback room-cv">
+        <div className="room-cv-bar">
+          <HeaderActions
+            theme={theme}
+            onToggle={toggleTheme}
+            onContact={() => setBriefOpen(true)}
+            inRoom={false}
+          />
+        </div>
+        <SeoBody onBrief={() => setBriefOpen(true)} />
+      </div>
+      <Brief open={briefOpen} onClose={() => setBriefOpen(false)} />
     </div>
   );
 }
@@ -97,6 +273,11 @@ export default function RoomPortfolio() {
   // /message is a real URL that opens the dialog, so the form stays linkable.
   const [briefOpen, setBriefOpen] = React.useState(pathname === '/message');
   const reducedMotion = usePrefersReducedMotion();
+  const [theme, toggleTheme] = useTheme();
+  // The drawer keeps showing the last section while it slides away, instead
+  // of emptying the moment the URL changes.
+  const lastActive = React.useRef<SectionId | null>(null);
+  if (active) lastActive.current = active;
   const [webgl, setWebgl] = React.useState<boolean | null>(null);
   const lastTrigger = React.useRef<HTMLElement | null>(null);
   const root = React.useRef<HTMLDivElement>(null);
@@ -108,8 +289,10 @@ export default function RoomPortfolio() {
     if (slug && !BY_SLUG[slug]) navigate('/', { replace: true });
   }, [slug, navigate]);
 
+  // The URL still wins: leaving /message (including via browser Back) closes
+  // the dialog, so a closed form is never left with a URL that names it.
   React.useEffect(() => {
-    if (pathname === '/message') setBriefOpen(true);
+    setBriefOpen(pathname === '/message');
   }, [pathname]);
 
   const closeBrief = React.useCallback(() => {
@@ -133,6 +316,11 @@ export default function RoomPortfolio() {
   // Skills — be built in one frame and animated from the next, instead of the
   // insert stalling the first frame of the transition.
   const [shown, setShown] = React.useState(false);
+
+  // One modal at a time. When the brief opens (from the header, the drawer or
+  // /message itself) the drawer is hidden even if its slide-out is mid-frame,
+  // so two aria-modal dialogs are never exposed together.
+  const panelOpen = shown && !briefOpen;
 
   const open = React.useCallback(
     (id: SectionId) => {
@@ -163,6 +351,8 @@ export default function RoomPortfolio() {
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      // The brief is a modal: arrows belong to its fields, never to the camera.
+      if (briefOpen) return;
       // Only text entry needs left/right; the open drawer does not, so arrows
       // keep walking the room while you read it.
       const target = e.target as HTMLElement;
@@ -175,15 +365,27 @@ export default function RoomPortfolio() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [active, open]);
+  }, [active, open, briefOpen]);
 
   // null = still probing, so hold the room's background rather than swapping
   // in a different-looking page for a frame. false = no WebGL, show the CV.
   if (webgl === null) return <div className="room-root"><RoomLoading /></div>;
-  if (!webgl) return <FlatFallback />;
+  if (!webgl)
+    return (
+      <FlatFallback
+        onBrief={() => setBriefOpen(true)}
+        briefOpen={briefOpen}
+        onCloseBrief={closeBrief}
+      />
+    );
+
+  const shownId = lastActive.current;
+  const at = shownId ? SECTION_ORDER.indexOf(shownId) : -1;
+  const prevId = at >= 0 ? SECTION_ORDER[(at - 1 + SECTION_ORDER.length) % SECTION_ORDER.length] : null;
+  const nextId = at >= 0 ? SECTION_ORDER[(at + 1) % SECTION_ORDER.length] : null;
 
   return (
-    <div className="room-root" ref={root} tabIndex={-1}>
+    <div className="room-root" ref={root} tabIndex={-1} data-theme={theme}>
       <div className="room-canvas">
         <React.Suspense fallback={<RoomLoading />}>
           <Room
@@ -191,19 +393,23 @@ export default function RoomPortfolio() {
             onOpen={open}
             onDismiss={close}
             reducedMotion={reducedMotion}
+            theme={theme}
           />
         </React.Suspense>
       </div>
 
-      <header className="room-header">
-        <h1>{PROFILE.name}</h1>
-        <p>
-          {PROFILE.role} · Dhaka
-        </p>
+      <header className={`room-header${active ? ' is-focused' : ''}`}>
+        <Identity />
+        <HeaderActions
+          theme={theme}
+          onToggle={toggleTheme}
+          onContact={() => setBriefOpen(true)}
+          inRoom
+        />
       </header>
 
       <p className={`room-cue${touched ? ' is-hidden' : ''}`}>
-        Drag to look around · click an object or its name
+        Drag to look around · click any object · ← → to walk through
       </p>
 
       {active && (
@@ -217,6 +423,7 @@ export default function RoomPortfolio() {
           <button
             key={id}
             className={active === id ? 'is-active' : undefined}
+            aria-current={active === id ? 'page' : undefined}
             onClick={(e) => {
               lastTrigger.current = e.currentTarget;
               open(id);
@@ -228,15 +435,20 @@ export default function RoomPortfolio() {
       </nav>
 
       <div
-        className={`room-scrim${shown ? ' is-open' : ''}`}
+        className={`room-scrim${panelOpen ? ' is-open' : ''}`}
         onClick={close}
         aria-hidden="true"
       />
       <Panel
-        section={active ? SECTIONS[active] : null}
-        open={shown}
+        section={shownId ? SECTIONS[shownId] : null}
+        open={panelOpen}
         onClose={close}
-        onBrief={() => setBriefOpen(true)}
+        // Going through /message closes the drawer (active becomes null) and
+        // makes the brief the only modal. Back returns to the section you were
+        // reading, with the sync effect closing the form.
+        onBrief={() => navigate('/message')}
+        prev={prevId ? { label: NAV_LABEL[prevId], go: () => open(prevId) } : undefined}
+        next={nextId ? { label: NAV_LABEL[nextId], go: () => open(nextId) } : undefined}
       />
       <Brief open={briefOpen} onClose={closeBrief} />
     </div>

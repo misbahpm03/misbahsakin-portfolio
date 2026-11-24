@@ -1,8 +1,8 @@
-  <!DOCTYPE html>
+<!DOCTYPE html>
   <html lang="en">
     <head>
       <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
       <meta name="theme-color" content="#080D10" />
 
       <!-- scripts/prerender.mjs rewrites the title, description, og:title,
@@ -18,7 +18,7 @@
       <meta property="og:title" content="Md Misbahul Islam — Product Manager" />
       <meta
         property="og:description"
-        content="A room you can walk around. Every object opens a part of the work."
+        content="Product manager working on SaaS and fintech platforms in Dhaka. A room you can walk around: every object opens a part of the work."
       />
       <meta property="og:type" content="website" />
       <meta property="og:url" content="https://misbahsakin.vercel.app" />
@@ -32,14 +32,24 @@
         // Runs before first paint: if scripting is on, the static copy is never
         // shown, so there is no flash of it before the room arrives.
         document.documentElement.className += ' js';
+        // Day or night, decided before first paint (same rule as useTheme in
+        // RoomPortfolio.tsx) so a day-mode reload never flashes the dark room.
+        try {
+          var t = localStorage.getItem('room-theme');
+          if (t !== 'day' && t !== 'night') t = 'day';
+          document.documentElement.dataset.theme = t;
+        } catch (e) {}
       </script>
       <style>
         html.js #seo-static { display: none; }
         /* the room's own background, painted immediately so a reload does not
            start on white */
         html { background: #080d10; }
+        html[data-theme='day'] { background: #e9e4da; }
       </style>
 
+      <link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin />
+      <link rel="preload" href="/fonts/unbounded-800.woff2" as="font" type="font/woff2" crossorigin />
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 

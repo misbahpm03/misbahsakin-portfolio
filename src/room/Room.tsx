@@ -9,31 +9,109 @@ import {
   useDetectGPU,
   useTexture,
 } from '@react-three/drei';
-import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { NAV_LABEL, SECTION_ORDER, type SectionId } from './content';
 import { LOGOS } from './logos';
+
+/**
+ * Bloom is a separate chunk: low-tier and touch devices never enable it, so
+ * they should never pay to download the postprocessing library either.
+ */
+const BloomEffects = React.lazy(() =>
+  import('./Effects').then((m) => ({ default: m.BloomEffects })),
+);
 
 /** troika (drei's Text) cannot read woff2 — this is the self-hosted TTF. */
 const FONT_MONO = '/fonts/dmmono-500.ttf';
 
 /* ------------------------------------------------------------------ *
- * Palette. The room is drawn, not photographed: matte surfaces, and a
- * chalk outline on every edge so objects read as marker strokes in 3D.
+ * Palette. The room is drawn, not photographed: matte surfaces, and an
+ * outline on every edge so objects read as marker strokes in 3D.
+ *
+ * Two of them. Only what the light changes lives here — walls, floor,
+ * outline, sky, the lights themselves. Books, notes and logos are the same
+ * objects by day as by night, so they keep their own colours.
  * ------------------------------------------------------------------ */
-const C = {
-  wall: '#131C22',
-  wallBack: '#0F171D',
-  floor: '#0D141A',
+export type Theme = 'night' | 'day';
+
+const NIGHT = {
+  wall: '#141D24',
+  wallBack: '#111A20',
+  ceiling: '#0B1217',
+  floor: '#10181E',
+  /** the outline every box is drawn with */
+  edge: '#EDE9E0',
+  edgeOpacity: 0.78,
   chalk: '#EDE9E0',
   amber: '#F0B457',
   wood: '#2A2119',
+  woodTop: '#33291E',
+  woodShelf: '#3A2E22',
+  woodBack: '#241C15',
   board: '#D9D3C4',
   cork: '#6B4E32',
   flare: '#FF6B5B',
   cool: '#6FD3E0',
-  night: '#1B4257',
+  rug: ['#332419', '#4A3524', '#3A2A1D'] as [string, string, string],
+  sky: '#1B4257',
+  skyline: '#050B0E',
+  orb: '#F5E4B8',
+  orbGlow: 1.8,
+  bg: '#080D10',
+  ambient: { intensity: 0.7, color: '#8FA6B4' },
+  sun: { intensity: 0.62, color: '#7FB6DA' },
+  windowLight: { intensity: 2.6, color: '#79B0D2' },
+  shaft: { color: '#79B0D2', opacity: 0.055, pool: 'rgba(120,175,215,0.8)', poolOpacity: 0.3 },
+  lampOn: true,
+  screenGlow: 0.5,
+  bloom: { threshold: 0.72, intensity: 0.85 },
+  vignette: 0.55,
+  contact: 0.55,
+  floorSeam: 'rgba(0,0,0,0.85)',
+  floorShine: 'rgba(237,233,224,0.075)',
 };
+
+type Palette = typeof NIGHT;
+
+const DAY: Palette = {
+  wall: '#E4DED3',
+  wallBack: '#ECE7DE',
+  ceiling: '#F2EEE7',
+  floor: '#B9976F',
+  edge: '#26323A',
+  edgeOpacity: 0.82,
+  chalk: '#EDE9E0',
+  amber: '#E09A2E',
+  wood: '#5A4532',
+  woodTop: '#7A5D42',
+  woodShelf: '#8A6A4C',
+  woodBack: '#6A513B',
+  board: '#F4F1EA',
+  cork: '#A47A50',
+  flare: '#F2604F',
+  cool: '#4FBFCF',
+  rug: ['#C7B59A', '#9C7F5E', '#D6C6AC'],
+  sky: '#8CC4E8',
+  skyline: '#6E8798',
+  orb: '#FFF2C9',
+  orbGlow: 1.2,
+  bg: '#E9E4DA',
+  ambient: { intensity: 1.15, color: '#FFF7EC' },
+  sun: { intensity: 1.5, color: '#FFE6C2' },
+  windowLight: { intensity: 2.2, color: '#FFE2B0' },
+  shaft: { color: '#FFE2A8', opacity: 0.14, pool: 'rgba(255,226,170,0.9)', poolOpacity: 0.32 },
+  lampOn: false,
+  screenGlow: 0.35,
+  bloom: { threshold: 0.92, intensity: 0.4 },
+  vignette: 0.22,
+  contact: 0.35,
+  floorSeam: 'rgba(60,40,20,0.45)',
+  floorShine: 'rgba(255,255,255,0.18)',
+};
+
+const PALETTES: Record<Theme, Palette> = { night: NIGHT, day: DAY };
+const PaletteContext = React.createContext<Palette>(NIGHT);
+const usePalette = () => React.useContext(PaletteContext);
 
 /** Where the camera sits, and what it looks at, for every focusable object. */
 type Pose = { pos: [number, number, number]; target: [number, number, number] };
@@ -43,8 +121,12 @@ type Pose = { pos: [number, number, number]; target: [number, number, number] };
 const FLIGHT_SECONDS = 0.75;
 
 const HOME: Pose = { pos: [0.55, 1.66, 4.75], target: [0.45, 1.44, -2.0] };
-/** Portrait screens get their own framing — see the note in Rig. */
-const HOME_PORTRAIT: Pose = { pos: [-0.15, 2.7, 4.5], target: [-0.15, 1.42, -2.1] };
+/** Portrait screens get their own framing — see the note in Rig. Aimed at
+ *  the middle of the back wall (roadmap, polaroids, desk) and pulled back with
+ *  a wider lens, so a phone sees the room rather than a crop of it. */
+const HOME_PORTRAIT: Pose = { pos: [-0.2, 2.1, 5.6], target: [-0.2, 1.55, -2.9] };
+const FOV = 42;
+const FOV_PORTRAIT = 52;
 
 const POSES: Record<SectionId, Pose> = {
   whiteboard: { pos: [-1.0, 2.0, 0.5], target: [-1.0, 2.0, -2.9] },
@@ -82,30 +164,51 @@ type BoxProps = {
  * <Edges> to find, so the outline shatters into floating dashes across every
  * bevel facet. The outline is the whole look; the bevel was the thing that
  * had to go.
+ *
+ * The faces are pushed back a hair with polygonOffset. Without it the outline
+ * sits exactly on its own face, the two tie in the depth buffer, and the line
+ * breaks into dashes wherever the face wins — worst on thin and distant boxes.
  */
+const FACE_OFFSET = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+
+function Outline({ threshold, color }: { threshold: number; color?: string }) {
+  const C = usePalette();
+  return (
+    <Edges
+      threshold={threshold}
+      color={color ?? C.edge}
+      lineWidth={1.15}
+      transparent
+      opacity={C.edgeOpacity}
+    />
+  );
+}
+
 function Box({
   position,
   rotation,
   size,
-  color = C.wood,
-  edge = C.chalk,
+  color,
+  edge,
   emissive,
   emissiveIntensity = 1,
   roughness = 0.9,
   metalness = 0,
   shadow = false,
 }: BoxProps) {
+  const C = usePalette();
   return (
     <mesh position={position} rotation={rotation} castShadow={shadow} receiveShadow={shadow}>
       <boxGeometry args={size} />
       <meshStandardMaterial
-        color={color}
+        color={color ?? C.wood}
         roughness={roughness}
         metalness={metalness}
         emissive={emissive ?? '#000000'}
         emissiveIntensity={emissive ? emissiveIntensity : 0}
+        {...FACE_OFFSET}
       />
-      {edge && <Edges threshold={15} color={edge} />}
+      {edge !== false && <Outline threshold={15} color={edge} />}
     </mesh>
   );
 }
@@ -114,8 +217,8 @@ function Cylinder({
   position,
   rotation,
   size,
-  color = C.wood,
-  edge = C.chalk,
+  color,
+  edge,
   metalness = 0,
   roughness = 0.9,
   shadow = false,
@@ -130,11 +233,17 @@ function Cylinder({
   roughness?: number;
   shadow?: boolean;
 }) {
+  const C = usePalette();
   return (
     <mesh position={position} rotation={rotation} castShadow={shadow} receiveShadow={shadow}>
       <cylinderGeometry args={size} />
-      <meshStandardMaterial color={color} roughness={roughness} metalness={metalness} />
-      {edge && <Edges threshold={20} color={edge} />}
+      <meshStandardMaterial
+        color={color ?? C.wood}
+        roughness={roughness}
+        metalness={metalness}
+        {...FACE_OFFSET}
+      />
+      {edge !== false && <Outline threshold={20} color={edge} />}
     </mesh>
   );
 }
@@ -142,6 +251,21 @@ function Cylinder({
 /* ------------------------------------------------------------------ *
  * Surfaces and light shapes, painted to canvases
  * ------------------------------------------------------------------ */
+
+/**
+ * Module-level ramp definitions. A new array on every render would rebuild the
+ * canvas texture each time Atmosphere re-renders (every drawer open/close).
+ */
+const CONE_RAMP: [number, string][] = [
+  [0, 'rgba(0,0,0,0)'],
+  [0.55, 'rgba(120,120,120,1)'],
+  [1, 'rgba(255,255,255,1)'],
+];
+const SHAFT_RAMP: [number, string][] = [
+  [0, 'rgba(0,0,0,0)'],
+  [0.35, 'rgba(90,90,90,1)'],
+  [1, 'rgba(255,255,255,1)'],
+];
 
 /** A vertical alpha ramp. Light with a hard edge reads as a solid object. */
 function useRampTexture(stops: [number, string][]) {
@@ -186,6 +310,7 @@ function usePoolTexture(colour: string) {
 
 /** Floorboards, drawn the way the rest of the room is: lines, not photographs. */
 function useFloorTexture() {
+  const C = usePalette();
   const texture = React.useMemo(() => {
     const w = 96;
     const h = 256;
@@ -197,7 +322,7 @@ function useFloorTexture() {
     ctx.fillStyle = C.floor;
     ctx.fillRect(0, 0, w, h);
     // the seam between planks, and one butt joint per board
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.strokeStyle = C.floorSeam;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(1, 0);
@@ -209,7 +334,7 @@ function useFloorTexture() {
     ctx.lineTo(w, 1);
     ctx.stroke();
     // a faint highlight so a board has a top and a bottom
-    ctx.strokeStyle = 'rgba(237,233,224,0.075)';
+    ctx.strokeStyle = C.floorShine;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(3, 0);
@@ -221,7 +346,7 @@ function useFloorTexture() {
     t.repeat.set(26, 5);
     t.anisotropy = 8;
     return t;
-  }, []);
+  }, [C]);
   React.useEffect(() => () => texture?.dispose(), [texture]);
   return texture;
 }
@@ -247,20 +372,25 @@ function Hotspot({
   const [hovered, setHovered] = React.useState(false);
   const group = React.useRef<THREE.Group>(null);
   const lit = hovered || active === id;
+  const C = usePalette();
 
   // Walk the subtree and warm every outline. Cheaper than threading a
   // colour prop through every primitive, and it catches nested meshes.
+  // drei's Edges is a LineSegments2 (fat lines), not a three LineSegments —
+  // checking for the latter is why hover used to tint nothing at all.
+  // Runs after the palette changes too, so a theme switch cannot leave a
+  // stale highlight colour behind.
   React.useEffect(() => {
     const g = group.current;
     if (!g) return;
     g.traverse((o) => {
-      const line = o as THREE.LineSegments;
-      if (!(line as unknown as { isLineSegments?: boolean }).isLineSegments) return;
-      const mat = line.material as THREE.LineBasicMaterial;
+      if (!(o as unknown as { isLineSegments2?: boolean }).isLineSegments2) return;
+      const mat = (o as THREE.Mesh).material as THREE.Material & { color?: THREE.Color; opacity: number };
       if (!mat?.color) return;
-      mat.color.set(lit ? C.amber : C.chalk);
+      mat.color.set(lit ? C.amber : C.edge);
+      mat.opacity = lit ? 1 : C.edgeOpacity;
     });
-  }, [lit]);
+  }, [lit, C]);
 
   React.useEffect(() => {
     document.body.style.cursor = hovered ? 'pointer' : 'auto';
@@ -316,6 +446,7 @@ function Hotspot({
 const WALL_Z = -3;
 
 function Shell() {
+  const C = usePalette();
   const boards = useFloorTexture();
   return (
     <group>
@@ -347,30 +478,33 @@ function Shell() {
       */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 3.2, -0.4]}>
         <planeGeometry args={[14, 10]} />
-        <meshStandardMaterial color="#0A1116" roughness={1} />
+        <meshStandardMaterial color={C.ceiling} roughness={1} />
       </mesh>
 
       {/* skirting on all three walls, not just the back, so the floor meets
           something everywhere it is visible */}
-      <Box position={[0, 0.06, WALL_Z]} size={[10.4, 0.12, 0.06]} color={C.wall} />
-      <Box position={[-5.16, 0.06, -0.4]} size={[0.06, 0.12, 5.2]} color={C.wall} />
-      <Box position={[5.16, 0.06, -0.4]} size={[0.06, 0.12, 5.2]} color={C.wall} />
+      {/* each stands a few cm proud of its wall: flush against it, the wall
+          and the box's back face tie in the depth buffer and the outline
+          flickers along the whole run */}
+      <Box position={[0, 0.06, WALL_Z + 0.03]} size={[10.3, 0.12, 0.06]} color={C.wall} />
+      <Box position={[-5.12, 0.06, -0.4]} size={[0.06, 0.12, 5.2]} color={C.wall} />
+      <Box position={[5.12, 0.06, -0.4]} size={[0.06, 0.12, 5.2]} color={C.wall} />
       {/* and a line where wall meets ceiling */}
-      <Box position={[0, 3.16, WALL_Z + 0.02]} size={[10.4, 0.05, 0.05]} color={C.wall} />
+      <Box position={[0, 3.13, WALL_Z + 0.05]} size={[10.3, 0.05, 0.05]} color={C.wall} />
 
       {/* rug: a border and a lighter field, so it reads as a thing on the floor
           rather than a slightly different shade of dark */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.2, 0.012, 0.35]}>
         <circleGeometry args={[2.9, 44]} />
-        <meshStandardMaterial color="#332419" roughness={1} />
+        <meshStandardMaterial color={C.rug[0]} roughness={1} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.2, 0.014, 0.35]}>
         <ringGeometry args={[2.62, 2.72, 44]} />
-        <meshStandardMaterial color="#4A3524" roughness={1} />
+        <meshStandardMaterial color={C.rug[1]} roughness={1} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.2, 0.014, 0.35]}>
         <circleGeometry args={[2.3, 40]} />
-        <meshStandardMaterial color="#3A2A1D" roughness={1} />
+        <meshStandardMaterial color={C.rug[2]} roughness={1} />
       </mesh>
     </group>
   );
@@ -378,6 +512,7 @@ function Shell() {
 
 /** Night city outside, so the room is somewhere and not nowhere. */
 function Window() {
+  const C = usePalette();
   const buildings = React.useMemo(
     () =>
       Array.from({ length: 9 }, (_, i) => ({
@@ -390,17 +525,17 @@ function Window() {
     <group position={[-3.5, 2.35, WALL_Z + 0.04]}>
       <mesh>
         <planeGeometry args={[1.8, 1.15]} />
-        <meshStandardMaterial color={C.night} emissive={C.night} emissiveIntensity={0.95} />
+        <meshStandardMaterial color={C.sky} emissive={C.sky} emissiveIntensity={0.95} />
       </mesh>
       {buildings.map((b, i) => (
         <mesh key={i} position={[b.x * 0.74, -0.575 + (b.h * 0.7) / 2, 0.02]}>
           <planeGeometry args={[0.14, b.h * 0.7]} />
-          <meshStandardMaterial color="#050B0E" />
+          <meshStandardMaterial color={C.skyline} />
         </mesh>
       ))}
       <mesh position={[0.52, 0.3, 0.03]}>
         <circleGeometry args={[0.14, 20]} />
-        <meshStandardMaterial color="#F5E4B8" emissive="#F5E4B8" emissiveIntensity={1.8} />
+        <meshStandardMaterial color={C.orb} emissive={C.orb} emissiveIntensity={C.orbGlow} />
       </mesh>
       {/* Frame as four bars — a solid panel here would board the window up. */}
       <Box position={[0, 0.615, 0.03]} size={[1.94, 0.09, 0.07]} color={C.wall} />
@@ -410,8 +545,14 @@ function Window() {
       {/* mullions */}
       <Box position={[0, 0, 0.03]} size={[0.05, 1.15, 0.05]} color={C.wall} />
       <Box position={[0, 0, 0.03]} size={[1.8, 0.05, 0.05]} color={C.wall} />
-      {/* the city spills a little cold light back into the room */}
-      <pointLight position={[0, -0.3, 1.1]} intensity={4.2} distance={7} decay={2} color="#79B0D2" />
+      {/* the sky spills a little light back into the room */}
+      <pointLight
+        position={[0, -0.3, 1.1]}
+        intensity={C.windowLight.intensity}
+        distance={7}
+        decay={2}
+        color={C.windowLight.color}
+      />
     </group>
   );
 }
@@ -451,16 +592,39 @@ function Ink({
   );
 }
 
+/** Months since Jan 2023, the left edge of the roadmap's time axis. */
+const monthsSince2023 = (y: number, m: number) => (y - 2023) * 12 + (m - 1);
+function nowMonth() {
+  const d = new Date();
+  return monthsSince2023(d.getFullYear(), d.getMonth() + 1) + 1;
+}
+/**
+ * The axis grows with the calendar so the current role's bar keeps moving
+ * right instead of freezing at a hard-coded 2026 edge. A little headroom keeps
+ * the live bar off the right margin.
+ */
+const AXIS_MONTHS = Math.max(48, nowMonth() + 6);
+const AXIS_YEARS = Math.ceil(AXIS_MONTHS / 12);
+
 function Whiteboard() {
-  // Swimlanes: one bar per role, length by tenure. The wall says something
-  // true about the content before you ever click it — now in words, not just
-  // coloured bars.
+  const C = usePalette();
+  // Swimlanes: one bar per role, placed on a real time axis — each starts the
+  // month the role did and ends the month it ended, so the wall tells the true
+  // story (Sheba first, Riseup PM now) before you ever click it. Dates mirror
+  // the Experience entries in content.ts.
+  const end = nowMonth();
   const lanes = [
-    { w: 2.3, c: C.amber, y: 0.42, label: 'RISEUP LABS · PM B2B' },
-    { w: 1.75, c: C.cool, y: 0.12, label: 'SHEBA · PRODUCT MANAGER' },
-    { w: 0.85, c: C.cool, y: -0.18, label: 'SHEBA · APM' },
-    { w: 0.5, c: C.flare, y: -0.48, label: 'RISEUP · QA' },
+    { from: monthsSince2023(2025, 12), to: end, c: C.amber, label: 'RISEUP LABS · PM, B2B' },
+    { from: monthsSince2023(2024, 10), to: monthsSince2023(2025, 12), c: C.cool, label: 'SHEBA · PRODUCT MANAGER' },
+    { from: monthsSince2023(2024, 4), to: monthsSince2023(2024, 10), c: C.cool, label: 'SHEBA · APM' },
+    // Six-month trainee programme, per the Experience entry in content.ts.
+    { from: monthsSince2023(2023, 1), to: monthsSince2023(2023, 7), c: C.flare, label: 'RISEUP LABS · QA' },
   ];
+  const AX0 = -1.12;
+  const AXW = 2.12;
+  const x = (month: number) => AX0 + (month / AXIS_MONTHS) * AXW;
+  const ys = [0.34, 0.1, -0.14, -0.38];
+
   return (
     <group position={[-1.0, 2.0, WALL_Z + 0.04]}>
       <Box
@@ -470,36 +634,54 @@ function Whiteboard() {
         emissive={C.board}
         emissiveIntensity={0.3}
       />
-      <Ink position={[-1.12, 0.64, 0.05]} size={0.088}>
+      <Ink position={[AX0, 0.62, 0.05]} size={0.09}>
         ROADMAP
       </Ink>
-      <Ink position={[-1.12, 0.545, 0.05]} size={0.04} color="#5C6C74">
-        WHAT I OWNED, AND FOR HOW LONG
+      <Ink position={[AX0, 0.52, 0.05]} size={0.042} color="#4A5A62">
+        WHAT I OWNED, AND WHEN
       </Ink>
 
-      {lanes.map((l, i) => (
-        <group key={i}>
-          <Ink position={[-1.12, l.y * 0.82 + 0.085, 0.05]} size={0.045}>
-            {l.label}
-          </Ink>
-          <mesh position={[-1.12 + (l.w * 0.86) / 2, l.y * 0.82, 0.05]}>
-            <planeGeometry args={[l.w * 0.86, 0.075]} />
-            <meshStandardMaterial color={l.c} emissive={l.c} emissiveIntensity={0.45} />
-          </mesh>
-        </group>
+      {/* faint year gridlines, so a bar's start and end can be read */}
+      {Array.from({ length: AXIS_YEARS + 1 }, (_, i) => (
+        <mesh key={`g${i}`} position={[x(i * 12), -0.04, 0.045]}>
+          <planeGeometry args={[0.004, 0.94]} />
+          <meshStandardMaterial color="#B9B2A3" />
+        </mesh>
       ))}
 
-      {/* time axis, so the bar lengths mean something */}
-      <mesh position={[-0.1, -0.56, 0.05]}>
-        <planeGeometry args={[2.04, 0.006]} />
-        <meshStandardMaterial color="#8A959B" />
+      {lanes.map((l, i) => {
+        const x0 = x(l.from);
+        const w = Math.max(x(l.to) - x0, 0.04);
+        // a short bar's label would overrun into the next year; anchor it to
+        // the right end of the bar instead when the bar sits far right
+        const rightAnchored = x0 > 0.2;
+        return (
+          <group key={i}>
+            <Ink
+              position={[rightAnchored ? x0 + w : x0, ys[i] + 0.085, 0.05]}
+              size={0.046}
+              anchorX={rightAnchored ? 'right' : 'left'}
+            >
+              {l.label}
+            </Ink>
+            <mesh position={[x0 + w / 2, ys[i], 0.05]}>
+              <planeGeometry args={[w, 0.075]} />
+              <meshStandardMaterial color={l.c} emissive={l.c} emissiveIntensity={0.45} />
+            </mesh>
+          </group>
+        );
+      })}
+
+      {/* time axis */}
+      <mesh position={[AX0 + AXW / 2, -0.53, 0.05]}>
+        <planeGeometry args={[AXW, 0.008]} />
+        <meshStandardMaterial color="#6E7A80" />
       </mesh>
-      <Ink position={[-1.12, -0.63, 0.05]} size={0.038} color="#5C6C74">
-        2023
-      </Ink>
-      <Ink position={[0.9, -0.63, 0.05]} size={0.038} color="#5C6C74" anchorX="right">
-        2026
-      </Ink>
+      {Array.from({ length: AXIS_YEARS }, (_, i) => (
+        <Ink key={`y${i}`} position={[x(i * 12 + 6), -0.6, 0.05]} size={0.044} color="#4A5A62" anchorX="center">
+          {String(2023 + i)}
+        </Ink>
+      ))}
 
       {/* marker tray */}
       <Box position={[0, -0.8, 0.06]} size={[0.8, 0.05, 0.12]} color={C.wall} />
@@ -508,6 +690,7 @@ function Whiteboard() {
 }
 
 function Corkboard() {
+  const C = usePalette();
   // One note per real project, named. A wall of blank colour said nothing.
   const notes = [
     { x: -0.66, y: 0.25, c: C.amber, r: -0.05, name: 'SHEBA PAY', sub: '10 Cr+/day' },
@@ -526,10 +709,10 @@ function Corkboard() {
             <planeGeometry args={[0.5, 0.38]} />
             <meshStandardMaterial color={n.c} emissive={n.c} emissiveIntensity={0.3} />
           </mesh>
-          <Ink position={[0, 0.02, 0.01]} size={0.038} anchorX="center" maxWidth={0.44}>
+          <Ink position={[0, 0.02, 0.01]} size={0.042} anchorX="center" maxWidth={0.46}>
             {n.name}
           </Ink>
-          <Ink position={[0, -0.11, 0.01]} size={0.03} color="#4A5A62" anchorX="center">
+          <Ink position={[0, -0.11, 0.01]} size={0.036} color="#2E3B42" anchorX="center">
             {n.sub}
           </Ink>
           <mesh position={[0, 0.14, 0.01]}>
@@ -558,6 +741,7 @@ const PEG_TOOLS = [
  * logo nobody can see is not a logo.
  */
 function useLogoTextures(names: string[]) {
+  const C = usePalette();
   const textures = React.useMemo(() => {
     const size = 128;
     return names
@@ -590,6 +774,7 @@ function useLogoTextures(names: string[]) {
 }
 
 function Pegboard() {
+  const C = usePalette();
   const holes = React.useMemo(() => {
     const out: [number, number][] = [];
     for (let r = 0; r < 4; r++) for (let c = 0; c < 9; c++) out.push([-0.72 + c * 0.18, 0.28 - r * 0.19]);
@@ -634,10 +819,11 @@ function Pegboard() {
 }
 
 function Shelf() {
+  const C = usePalette();
   return (
     <group position={[-3.5, 1.28, WALL_Z + 0.24]}>
       {/* plank + brackets */}
-      <Box size={[1.8, 0.06, 0.42]} color="#3A2E22" />
+      <Box size={[1.8, 0.06, 0.42]} color={C.woodShelf} />
       <Box position={[-0.7, -0.11, 0]} size={[0.05, 0.16, 0.3]} color={C.wall} />
       <Box position={[0.7, -0.11, 0]} size={[0.05, 0.16, 0.3]} color={C.wall} />
 
@@ -669,6 +855,7 @@ function Shelf() {
 /** Education & certifications. Fills the empty right corner with the
  *  vertical mass the composition was missing. */
 function Bookcase() {
+  const C = usePalette();
   const shelves = [0.42, 0.94, 1.46];
   const books = [
     { y: 0.42, items: [['#B8503C', 0.3], ['#3F7D9E', 0.34], ['#6A8F4E', 0.27], ['#8A5BA8', 0.32], ['#C97B3E', 0.29]] },
@@ -679,13 +866,13 @@ function Bookcase() {
   return (
     <group position={[4.3, 0, WALL_Z + 0.32]}>
       {/* carcass */}
-      <Box position={[-0.46, 1.0, 0]} size={[0.05, 2.0, 0.44]} color="#3A2E22" shadow />
-      <Box position={[0.46, 1.0, 0]} size={[0.05, 2.0, 0.44]} color="#3A2E22" shadow />
-      <Box position={[0, 0.02, 0]} size={[0.97, 0.05, 0.44]} color="#3A2E22" shadow />
-      <Box position={[0, 1.99, 0]} size={[0.97, 0.05, 0.44]} color="#3A2E22" shadow />
-      <Box position={[0, 1.0, -0.21]} size={[0.97, 2.0, 0.03]} color="#241C15" />
+      <Box position={[-0.46, 1.0, 0]} size={[0.05, 2.0, 0.44]} color={C.woodShelf} shadow />
+      <Box position={[0.46, 1.0, 0]} size={[0.05, 2.0, 0.44]} color={C.woodShelf} shadow />
+      <Box position={[0, 0.02, 0]} size={[0.97, 0.05, 0.44]} color={C.woodShelf} shadow />
+      <Box position={[0, 1.99, 0]} size={[0.97, 0.05, 0.44]} color={C.woodShelf} shadow />
+      <Box position={[0, 1.0, -0.21]} size={[0.97, 2.0, 0.03]} color={C.woodBack} />
       {shelves.map((y) => (
-        <Box key={y} position={[0, y, 0]} size={[0.9, 0.04, 0.42]} color="#3A2E22" shadow />
+        <Box key={y} position={[0, y, 0]} size={[0.9, 0.04, 0.42]} color={C.woodShelf} shadow />
       ))}
 
       {books.map((row) =>
@@ -723,10 +910,11 @@ function Bookcase() {
 
 /** Creative & film — the other career, sitting in its own corner. */
 function CameraTable() {
+  const C = usePalette();
   return (
     <group position={[-3.3, 0, -2.35]}>
       {/* side table */}
-      <Box position={[0, 0.6, 0]} size={[0.86, 0.05, 0.5]} color="#33291E" shadow />
+      <Box position={[0, 0.6, 0]} size={[0.86, 0.05, 0.5]} color={C.woodTop} shadow />
       <Box position={[-0.37, 0.3, -0.19]} size={[0.05, 0.6, 0.05]} color={C.wood} shadow />
       <Box position={[0.37, 0.3, -0.19]} size={[0.05, 0.6, 0.05]} color={C.wood} shadow />
       <Box position={[-0.37, 0.3, 0.19]} size={[0.05, 0.6, 0.05]} color={C.wood} shadow />
@@ -780,6 +968,7 @@ function CameraTable() {
 
 /** Community & organising — pinned, not framed. These are snapshots. */
 function Polaroids() {
+  const C = usePalette();
   const shots = [
     { x: -0.46, y: 0.24, r: -0.07, c: '#7FA8B8', cap: 'HULT PRIZE' },
     { x: 0.0, y: 0.3, r: 0.05, c: '#C89A6A', cap: 'IEEE' },
@@ -800,7 +989,7 @@ function Polaroids() {
             <planeGeometry args={[0.3, 0.28]} />
             <meshStandardMaterial color={s.c} roughness={0.9} />
           </mesh>
-          <Ink position={[0, -0.155, 0.01]} size={0.028} anchorX="center" maxWidth={0.32}>
+          <Ink position={[0, -0.155, 0.01]} size={0.032} anchorX="center" maxWidth={0.34}>
             {s.cap}
           </Ink>
           <Box position={[0, 0.23, 0.012]} size={[0.035, 0.035, 0.012]} color={C.flare} edge={false} />
@@ -812,24 +1001,26 @@ function Polaroids() {
 
 /** The one photograph in the room. Uses the profile image the old site shipped. */
 function FramedPhoto() {
+  const C = usePalette();
   const map = useTexture('/profile.jpg');
   return (
     <group position={[-1.36, 0.79, -1.16]} rotation={[0, 0.42, 0]}>
-      <Box position={[0, 0.16, 0]} size={[0.26, 0.32, 0.02]} color="#3A2E22" shadow />
+      <Box position={[0, 0.16, 0]} size={[0.26, 0.32, 0.02]} color={C.woodShelf} shadow />
       <mesh position={[0, 0.17, 0.012]}>
         <planeGeometry args={[0.2, 0.24]} />
         <meshStandardMaterial map={map} roughness={0.85} toneMapped={false} />
       </mesh>
       {/* little easel leg */}
-      <Box position={[0, 0.09, -0.05]} rotation={[0.34, 0, 0]} size={[0.03, 0.2, 0.012]} color="#3A2E22" />
+      <Box position={[0, 0.09, -0.05]} rotation={[0.34, 0, 0]} size={[0.03, 0.2, 0.012]} color={C.woodShelf} />
     </group>
   );
 }
 
 function Desk() {
+  const C = usePalette();
   return (
     <group>
-      <Box position={[0, 0.75, -0.9]} size={[3.2, 0.08, 1.2]} color="#33291E" shadow />
+      <Box position={[0, 0.75, -0.9]} size={[3.2, 0.08, 1.2]} color={C.woodTop} shadow />
       <Box position={[-1.5, 0.37, -0.9]} size={[0.09, 0.75, 1.1]} color={C.wood} shadow />
       <Box position={[1.5, 0.37, -0.9]} size={[0.09, 0.75, 1.1]} color={C.wood} shadow />
       <Box position={[0, 0.5, -1.38]} size={[3.0, 0.06, 0.06]} color={C.wood} shadow />
@@ -869,6 +1060,7 @@ function Desk() {
 
 /** The room's only warm light, and the reason it feels like a room. */
 function Lamp({ coarse }: { coarse: boolean }) {
+  const C = usePalette();
   return (
     <group position={[1.3, 0.79, -1.25]}>
       <Cylinder position={[0, 0.02, 0]} size={[0.14, 0.16, 0.04, 16]} color="#2E3940" shadow />
@@ -878,7 +1070,7 @@ function Lamp({ coarse }: { coarse: boolean }) {
         <meshStandardMaterial
           color="#E8C98A"
           emissive={C.amber}
-          emissiveIntensity={0.85}
+          emissiveIntensity={C.lampOn ? 0.85 : 0.05}
           side={THREE.DoubleSide}
           roughness={0.7}
         />
@@ -886,12 +1078,13 @@ function Lamp({ coarse }: { coarse: boolean }) {
       {/* the bulb itself, so bloom has something small and hot to bleed from */}
       <mesh position={[0, 0.48, 0.02]}>
         <sphereGeometry args={[0.045, 12, 10]} />
-        <meshStandardMaterial color="#FFF0CE" emissive="#FFD79A" emissiveIntensity={3.2} />
+        <meshStandardMaterial color="#FFF0CE" emissive="#FFD79A" emissiveIntensity={C.lampOn ? 3.2 : 0} />
       </mesh>
-      <LampCone />
+      {/* switched off by day: a lit lamp in a sunny room reads as a mistake */}
+      {C.lampOn && <LampCone />}
       <pointLight
         position={[0, 0.44, 0.06]}
-        intensity={5.2}
+        intensity={C.lampOn ? 5.2 : 0}
         distance={7}
         decay={2}
         color="#FFC978"
@@ -910,8 +1103,10 @@ function Lamp({ coarse }: { coarse: boolean }) {
  * own polygons. It is also the first thing to cost frames, so weak GPUs and
  * touch devices render the plain scene.
  */
-function Glow({ coarse }: { coarse: boolean }) {
-  const gpu = useDetectGPU();
+type GpuInfo = ReturnType<typeof useDetectGPU>;
+
+function Glow({ coarse, gpu }: { coarse: boolean; gpu: GpuInfo }) {
+  const C = usePalette();
   // ?fx=1 / ?fx=0 forces the effect on or off. Headless browsers report a low
   // GPU tier, so without this the screenshot tests could never see bloom at all.
   const forced =
@@ -920,10 +1115,13 @@ function Glow({ coarse }: { coarse: boolean }) {
     forced === '1' || (forced !== '0' && !coarse && !gpu.isMobile && (gpu.tier ?? 0) >= 2);
   if (!enabled) return null;
   return (
-    <EffectComposer disableNormalPass multisampling={0}>
-      <Bloom luminanceThreshold={0.72} luminanceSmoothing={0.28} intensity={0.85} mipmapBlur />
-      <Vignette offset={0.32} darkness={0.55} eskil={false} />
-    </EffectComposer>
+    <React.Suspense fallback={null}>
+      <BloomEffects
+        threshold={C.bloom.threshold}
+        intensity={C.bloom.intensity}
+        vignette={C.vignette}
+      />
+    </React.Suspense>
   );
 }
 
@@ -939,8 +1137,8 @@ function Plant() {
       ].map(([x, y, z], i) => (
         <mesh key={i} position={[x, y, z]} rotation={[0.4 * i, i, 0.3]}>
           <sphereGeometry args={[0.24, 8, 6]} />
-          <meshStandardMaterial color="#3E6B42" flatShading roughness={1} />
-          <Edges threshold={40} color="#5E9463" />
+          <meshStandardMaterial color="#3E6B42" flatShading roughness={1} {...FACE_OFFSET} />
+          <Outline threshold={40} color="#5E9463" />
         </mesh>
       ))}
     </group>
@@ -948,6 +1146,7 @@ function Plant() {
 }
 
 function Laptop() {
+  const C = usePalette();
   return (
     <group position={[-0.35, 0.79, -1.0]}>
       <Box position={[0, 0.01, 0.1]} size={[0.62, 0.025, 0.42]} color="#242C31" shadow />
@@ -955,7 +1154,7 @@ function Laptop() {
         <Box size={[0.62, 0.42, 0.02]} color="#242C31" shadow />
         <mesh position={[0, 0, 0.015]}>
           <planeGeometry args={[0.56, 0.36]} />
-          <meshStandardMaterial color="#0E3A44" emissive={C.cool} emissiveIntensity={0.5} />
+          <meshStandardMaterial color="#0E3A44" emissive={C.cool} emissiveIntensity={C.screenGlow} />
         </mesh>
         {[0.11, 0.04, -0.03, -0.1].map((y, i) => (
           <mesh key={i} position={[-0.11 + i * 0.02, y, 0.02]}>
@@ -991,11 +1190,7 @@ function Phone() {
 
 /** The lamp's cone. What turns "a dark room" into "a room lit by one lamp". */
 function LampCone() {
-  const ramp = useRampTexture([
-    [0, 'rgba(0,0,0,0)'],
-    [0.55, 'rgba(120,120,120,1)'],
-    [1, 'rgba(255,255,255,1)'],
-  ]);
+  const ramp = useRampTexture(CONE_RAMP);
   if (!ramp) return null;
   return (
     <mesh position={[0, 0.28, 0.02]} renderOrder={2}>
@@ -1042,21 +1237,18 @@ function DeskBounce() {
  * disappears, which is the opposite of the point.
  */
 function WindowShaft() {
-  const ramp = useRampTexture([
-    [0, 'rgba(0,0,0,0)'],
-    [0.35, 'rgba(90,90,90,1)'],
-    [1, 'rgba(255,255,255,1)'],
-  ]);
-  const pool = usePoolTexture('rgba(120,175,215,0.8)');
+  const C = usePalette();
+  const ramp = useRampTexture(SHAFT_RAMP);
+  const pool = usePoolTexture(C.shaft.pool);
   if (!ramp || !pool) return null;
   return (
     <group>
       <mesh position={[-3.15, 1.3, -2.2]} rotation={[0, 0, -0.3]} renderOrder={2}>
         <planeGeometry args={[1.7, 2.5]} />
         <meshBasicMaterial
-          color="#79B0D2"
+          color={C.shaft.color}
           transparent
-          opacity={0.055}
+          opacity={C.shaft.opacity}
           alphaMap={ramp}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
@@ -1069,7 +1261,7 @@ function WindowShaft() {
         <meshBasicMaterial
           map={pool}
           transparent
-          opacity={0.3}
+          opacity={C.shaft.poolOpacity}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
@@ -1145,17 +1337,17 @@ function Dust({ count, still }: { count: number; still: boolean }) {
  * stay on everywhere; only the dust count scales, since that is the part with a
  * per-frame cost.
  */
-function Atmosphere({ coarse, still }: { coarse: boolean; still: boolean }) {
-  const gpu = useDetectGPU();
+function Atmosphere({ coarse, still, gpu }: { coarse: boolean; still: boolean; gpu: GpuInfo }) {
+  const C = usePalette();
   const forced =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fx') : null;
   const tier = forced === '1' ? 3 : forced === '0' ? 0 : gpu.tier ?? 0;
   const count = coarse ? 0 : tier >= 3 ? 260 : tier >= 2 ? 140 : 0;
   return (
     <>
-      <DeskBounce />
+      {C.lampOn && <DeskBounce />}
       <WindowShaft />
-      <Dust count={count} still={still} />
+      {C.lampOn && <Dust count={count} still={still} />}
     </>
   );
 }
@@ -1184,6 +1376,12 @@ function Rig({
 
   React.useEffect(() => {
     const portrait = aspect < 1;
+    const cam = camera as THREE.PerspectiveCamera;
+    const fov = portrait ? FOV_PORTRAIT : FOV;
+    if (cam.fov !== fov) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
     // The room is wide and short, so a landscape home pose leaves a portrait
     // screen mostly empty. Looking down the room instead spends the tall frame
     // on wall, desk and floor rather than on void.
@@ -1260,6 +1458,25 @@ function Rig({
   return null;
 }
 
+/** Reactive pointer type: hybrid devices can switch between mouse and touch. */
+function useCoarsePointer() {
+  const [coarse, setCoarse] = React.useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches,
+  );
+  React.useEffect(() => {
+    const mq = window.matchMedia('(pointer: coarse)');
+    const onChange = () => setCoarse(mq.matches);
+    onChange();
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else mq.removeListener(onChange);
+    };
+  }, []);
+  return coarse;
+}
+
 /* ------------------------------------------------------------------ *
  * Scene
  * ------------------------------------------------------------------ */
@@ -1269,15 +1486,19 @@ export function Room({
   onOpen,
   onDismiss,
   reducedMotion,
+  theme = 'night',
 }: {
   active: SectionId | null;
   onOpen: (id: SectionId) => void;
   onDismiss: () => void;
   reducedMotion: boolean;
+  theme?: Theme;
 }) {
+  const C = PALETTES[theme];
   const controls = React.useRef<any>(null);
-  const isCoarse =
-    typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  const isCoarse = useCoarsePointer();
+  // One detection for the whole scene, passed down to the two consumers.
+  const gpu = useDetectGPU();
 
   // Opening a drawer changes `active`, which re-renders this component. Holding
   // the geometry in stable elements lets React bail out of all nine object
@@ -1315,19 +1536,25 @@ export function Room({
 
   return (
     <Canvas
+      role="group"
+      aria-label="Interactive 3D room. Use the section buttons to open each part of the CV, or the arrow keys to walk through them."
       dpr={isCoarse ? 1 : [1, 1.8]}
       performance={{ min: 0.5 }}
       shadows={isCoarse ? false : 'soft'}
       gl={{ antialias: !isCoarse, powerPreference: 'high-performance' }}
-      camera={{ position: HOME.pos, fov: 42, near: 0.1, far: 60 }}
+      camera={{ position: HOME.pos, fov: FOV, near: 0.1, far: 60 }}
       onPointerMissed={onDismiss}
     >
-      <color attach="background" args={['#080D10']} />
-      <fog attach="fog" args={['#080D10', 14, 34]} />
+     {/* The objects are memoised elements, but every one reads the palette
+         from context, so a theme switch repaints them in place — nothing
+         remounts, nothing reloads. */}
+     <PaletteContext.Provider value={C}>
+      <color attach="background" args={[C.bg]} />
+      <fog attach="fog" args={[C.bg, 14, 34]} />
 
-      {/* Three lights, no more: room fill, cool window spill, warm lamp. */}
-      <ambientLight intensity={0.52} color="#8FA6B4" />
-      <directionalLight position={[-5, 3.4, 2.5]} intensity={0.62} color="#7FB6DA" />
+      {/* Three lights, no more: room fill, window light, the lamp. */}
+      <ambientLight intensity={C.ambient.intensity} color={C.ambient.color} />
+      <directionalLight position={[-5, 3.4, 2.5]} intensity={C.sun.intensity} color={C.sun.color} />
 
       {scenery}
 
@@ -1339,7 +1566,7 @@ export function Room({
           scale={13}
           resolution={512}
           blur={2.6}
-          opacity={0.55}
+          opacity={C.contact}
           far={2.4}
           frames={1}
           color="#000000"
@@ -1374,15 +1601,16 @@ export function Room({
         {objects.phone}
       </Hotspot>
 
-      <Atmosphere coarse={isCoarse} still={reducedMotion} />
-      <Glow coarse={isCoarse} />
+      <Atmosphere coarse={isCoarse} still={reducedMotion} gpu={gpu} />
+      <Glow coarse={isCoarse} gpu={gpu} />
 
       <OrbitControls
         ref={controls}
         makeDefault
         enablePan={false}
-        enableDamping
-        dampingFactor={0.08}
+        // Reduced motion means no inertia either: a drag should stop with the finger.
+        enableDamping={!reducedMotion}
+        dampingFactor={reducedMotion ? 0 : 0.08}
         minDistance={1.4}
         maxDistance={9.5}
         minPolarAngle={Math.PI * 0.27}
@@ -1392,6 +1620,7 @@ export function Room({
         target={HOME.target}
       />
       <Rig focus={active} instant={reducedMotion} controls={controls} />
+     </PaletteContext.Provider>
     </Canvas>
   );
 }

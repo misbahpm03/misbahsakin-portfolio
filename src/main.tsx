@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import RoomPortfolio from "./room/RoomPortfolio.tsx";
+import RoomPortfolio, { QuickRead } from "./room/RoomPortfolio.tsx";
+import { CaseStudyPage } from "./room/CaseStudy.tsx";
 import "./index.css";
 
 // The pre-rendered copy has done its job by now (crawlers and link previews
@@ -16,6 +17,9 @@ createRoot(document.getElementById("root")!).render(
           a different visual language. The URL still works: it opens the room
           with the dialog up. src/pages/ContactPage.tsx is no longer routed. */}
       <Route path="/message" element={<RoomPortfolio />} />
+      {/* The whole CV as one page, for the thirty-second read. */}
+      <Route path="/cv" element={<QuickRead />} />
+      <Route path="/work/:slug" element={<CaseStudyPage />} />
       {/* Must come last: it would otherwise swallow /message. */}
       <Route path="/:section" element={<RoomPortfolio />} />
     </Routes>

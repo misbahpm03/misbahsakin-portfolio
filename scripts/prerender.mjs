@@ -38,13 +38,21 @@ const SITE =
   process.env.SITE_URL ||
   (process.env.VERCEL_PROJECT_PRODUCTION_URL &&
     `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
-  'https://msportfolio-omega.vercel.app';
+  'https://misbahsakin.vercel.app';
 
 /* 1. Build the SEO entry for Node. Vite handles the CSS imports that plain
-      node cannot parse. */
+      node cannot parse. Use the project-local binary with the Node that runs
+      this script: `npx vite` could resolve or download a different Vite in a
+      clean CI environment. */
+const viteBin = join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+if (!existsSync(viteBin)) {
+  throw new Error(
+    `prerender: local Vite binary not found at ${viteBin} — run "npm install" first`,
+  );
+}
 execFileSync(
-  'npx',
-  ['vite', 'build', '--ssr', 'src/room/seo.tsx', '--outDir', '.ssr-tmp', '--logLevel', 'warn'],
+  process.execPath,
+  [viteBin, 'build', '--ssr', 'src/room/seo.tsx', '--outDir', '.ssr-tmp', '--logLevel', 'warn'],
   { cwd: root, stdio: 'inherit' },
 );
 
@@ -56,7 +64,9 @@ const entry = ['seo.mjs', 'seo.js']
 if (!entry) throw new Error('prerender: no SSR entry emitted in .ssr-tmp');
 
 const { SeoDocument, PAGES } = await import(pathToFileURL(entry).href);
-const markup = renderToStaticMarkup(React.createElement(SeoDocument));
+// Render once per URL: a work/<slug> page needs its own case-study body, and
+// /message needs its own contact copy. Only the CV pages share a body.
+const markupFor = (slug) => renderToStaticMarkup(React.createElement(SeoDocument, { slug }));
 
 /* 2. Splice into the built index.html, once per page. */
 const template = readFileSync(join(OUT, 'index.html'), 'utf8');
@@ -64,7 +74,8 @@ if (!template.includes('<div id="seo-static"></div>')) {
   throw new Error('prerender: could not find an empty #seo-static in build/index.html');
 }
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const esc = (s) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /**
  * Replace and insist it landed. These patterns depend on how Vite formats the
@@ -80,8 +91,11 @@ function must(html, pattern, replacement, what) {
   return html.replace(pattern, replacement);
 }
 
+let markupBytes = 0;
 for (const page of PAGES) {
   const url = SITE + (page.slug ? `/${page.slug}` : '');
+  const markup = markupFor(page.slug);
+  markupBytes += markup.length;
   let html = must(
     template,
     '<div id="seo-static"></div>',
@@ -154,5 +168,5 @@ Sitemap: ${SITE}/sitemap.xml
 
 rmSync(TMP, { recursive: true, force: true });
 console.log(
-  `prerendered ${PAGES.length} pages (${(markup.length / 1024).toFixed(0)} kB of markup each) + sitemap.xml + robots.txt`,
+  `prerendered ${PAGES.length} pages (${(markupBytes / PAGES.length / 1024).toFixed(0)} kB of markup per page on average) + sitemap.xml + robots.txt`,
 );

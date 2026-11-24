@@ -36,11 +36,14 @@ export function Blocks({
   blocks,
   plain = false,
   onBrief,
+  tabIndex,
 }: {
   blocks: Block[];
   plain?: boolean;
   /** absent in the pre-render and the no-JS fallback, where a link is right */
   onBrief?: () => void;
+  /** -1 while the drawer is closed, so its links leave the tab order too */
+  tabIndex?: number;
 }) {
   const stats = blocks.filter((b): b is Extract<Block, { kind: 'stat' }> => b.kind === 'stat');
   const rest = blocks.filter((b) => b.kind !== 'stat');
@@ -67,13 +70,13 @@ export function Blocks({
           // so the form is still reachable without JavaScript.
           if (!onBrief)
             return (
-              <a className="room-reach" href="/message" key={i}>
+              <a className="room-reach" href="/message" key={i} tabIndex={tabIndex}>
                 {b.value}
                 <small>{b.label}</small>
               </a>
             );
           return (
-            <button className="room-reach" onClick={onBrief} key={i}>
+            <button className="room-reach" onClick={onBrief} key={i} tabIndex={tabIndex}>
               {b.value}
               <small>{b.label}</small>
             </button>
@@ -89,12 +92,13 @@ export function Blocks({
             </>
           );
           return internal && !plain ? (
-            <Link className="room-reach" to={b.href} key={i}>{inner}</Link>
+            <Link className="room-reach" to={b.href} key={i} tabIndex={tabIndex}>{inner}</Link>
           ) : (
             <a
               className="room-reach"
               href={b.href}
               key={i}
+              tabIndex={tabIndex}
               target={b.href.startsWith('http') ? '_blank' : undefined}
               rel={b.href.startsWith('http') ? 'noopener noreferrer' : undefined}
             >
@@ -122,6 +126,16 @@ export function Blocks({
                 ))}
               </div>
             )}
+            {b.more &&
+              (plain ? (
+                <a className="room-more" href={b.more.href} tabIndex={tabIndex}>
+                  {b.more.label} →
+                </a>
+              ) : (
+                <Link className="room-more" to={b.more.href} tabIndex={tabIndex}>
+                  {b.more.label} →
+                </Link>
+              ))}
           </div>
         );
       })}
@@ -140,16 +154,23 @@ export function Blocks({
   );
 }
 
+type Step = { label: string; go: () => void };
+
 export function Panel({
   section,
   open,
   onClose,
   onBrief,
+  prev,
+  next,
 }: {
   section: Section | null;
   open: boolean;
   onClose: () => void;
   onBrief?: () => void;
+  /** neighbouring sections, so a reader can carry on without closing */
+  prev?: Step;
+  next?: Step;
 }) {
   const sheet = React.useRef<HTMLElement>(null);
   const closeBtn = React.useRef<HTMLButtonElement>(null);
@@ -190,13 +211,15 @@ export function Panel({
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // The title element is only in the DOM once a section has been opened.
   return (
     <aside
       ref={sheet}
       className={`room-sheet${open ? ' is-open' : ''}`}
       role="dialog"
       aria-modal="true"
-      aria-label={section?.title ?? 'Section'}
+      aria-labelledby={section ? 'room-sheet-title' : undefined}
+      aria-label={section ? undefined : 'Section details'}
       aria-hidden={!open}
     >
       <button
@@ -211,8 +234,23 @@ export function Panel({
       {section && (
         <div className="room-sheet-in">
           <p className="room-eyebrow">{section.object}</p>
-          <h2>{section.title}</h2>
-          <Blocks blocks={section.blocks} onBrief={onBrief} />
+          <h2 id="room-sheet-title">{section.title}</h2>
+          <Blocks blocks={section.blocks} onBrief={onBrief} tabIndex={open ? 0 : -1} />
+          {(prev || next) && (
+            <nav className="room-steps" aria-label="More sections">
+              {prev && (
+                <button type="button" onClick={prev.go} tabIndex={open ? 0 : -1}>
+                  <small>Previous</small>← {prev.label}
+                </button>
+              )}
+              {next && (
+                <button type="button" className="is-next" onClick={next.go} tabIndex={open ? 0 : -1}>
+                  <small>Next</small>
+                  {next.label} →
+                </button>
+              )}
+            </nav>
+          )}
         </div>
       )}
     </aside>

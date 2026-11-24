@@ -2,6 +2,10 @@
  * Interaction checks for the room. Asserts the behaviours that are easy to
  * break from the 3D side: camera flight, drawer content, keyboard routes,
  * reduced motion, and the no-WebGL fallback.
+ *
+ * Waits are condition-based, not fixed sleeps: a slow CI machine must not
+ * turn a passing room into a flaky test. The only timed loops left are the
+ * two that deliberately sample animation frames over a fixed window.
  */
 import { chromium } from 'playwright';
 
@@ -10,6 +14,81 @@ const URL = 'http://localhost:4319/';
 const fails = [];
 const ok = (name, cond, extra = '') =>
   cond ? console.log(`  PASS  ${name}`) : (fails.push(name), console.log(`  FAIL  ${name} ${extra}`));
+
+/** Wait until the lazy 3D chunk has mounted all nine clickable labels. */
+const ready = (page) =>
+  page.waitForFunction(
+    () => !!document.querySelector('canvas') && document.querySelectorAll('.room-label').length === 9,
+    null,
+    { timeout: 20000 },
+  );
+
+/** Wait for the drawer to be open with a particular section title. */
+const section = (page, title) =>
+  page.waitForFunction(
+    (t) => document.querySelector('.room-sheet.is-open h2')?.textContent.trim() === t,
+    title,
+    { timeout: 10000 },
+  );
+
+/** Wait for any open drawer to finish closing. */
+const closed = (page) =>
+  page.waitForFunction(() => !document.querySelector('.room-sheet.is-open'), null, {
+    timeout: 10000,
+  });
+
+/**
+ * The camera flies home after a drawer closes. Sampling a label's screen box
+ * mid-flight gives a click point that lands somewhere else by the time the
+ * mouse moves. Wait until the box stops moving for several frames.
+ */
+/**
+ * Condition waits fire when a class changes, but the drawer's transform keeps
+ * animating for 0.75s afterwards. Checks that measure the box or sample the
+ * slide need the transform to have actually stopped.
+ */
+const settledTransform = (page, selector) =>
+  page.evaluate(
+    (sel) =>
+      new Promise((resolve, reject) => {
+        const el = document.querySelector(sel);
+        if (!el) return reject(new Error(`missing ${sel}`));
+        const started = performance.now();
+        let previous = '';
+        let same = 0;
+        const tick = () => {
+          const t = getComputedStyle(el).transform;
+          same = t === previous ? same + 1 : 0;
+          previous = t;
+          if (same >= 5) return resolve(t);
+          if (performance.now() - started > 8000) return reject(new Error(`${sel} never settled`));
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    selector,
+  );
+
+const stableLabelBox = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const started = performance.now();
+        let previous = '';
+        let same = 0;
+        const tick = () => {
+          const b = document.querySelector('.room-label')?.getBoundingClientRect();
+          if (!b) return reject(new Error('no room label'));
+          const key = `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)},${Math.round(b.height)}`;
+          same = key === previous ? same + 1 : 0;
+          previous = key;
+          if (same >= 6) return resolve({ x: b.x, y: b.y, width: b.width, height: b.height });
+          if (performance.now() - started > 8000) return reject(new Error('label never settled'));
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
 
@@ -21,9 +100,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForTimeout(4500);
-
-  const camAt = () => page.evaluate(() => window.__roomCam ?? null);
+  await ready(page);
 
   ok('canvas mounted', await page.locator('canvas').count() === 1);
   ok('nine labels visible', await page.locator('.room-label').count() === 9,
@@ -33,29 +110,52 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   // The labels name the objects, so clicking the text must do what clicking
   // the object does.
   await page.locator('.room-label', { hasText: 'Projects' }).click();
-  await page.waitForTimeout(1600);
+  await section(page, 'Projects');
   ok('clicking a label opens its section',
      (await page.locator('.room-sheet h2').innerText()).trim() === 'Projects',
      await page.locator('.room-sheet h2').innerText().catch(() => 'none'));
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1200);
+  await closed(page);
 
-  // and they are reachable without a mouse
-  const labelIsButton = await page.evaluate(() => {
+  // and they are reachable without a mouse. Wait for the drawer close to
+  // finish updating the labels too: `active` and `shown` settle a render apart.
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('.room-label');
+      return !!el && el.tagName === 'BUTTON' && el.tabIndex === 0;
+    },
+    null,
+    { timeout: 10000 },
+  );
+  const labelState = await page.evaluate(() => {
     const el = document.querySelector('.room-label');
-    return el.tagName === 'BUTTON' && el.tabIndex === 0;
+    return `${el.tagName}:${el.tabIndex}`;
   });
-  ok('labels are focusable buttons', labelIsButton);
+  ok('labels are focusable buttons', labelState === 'BUTTON:0', labelState);
 
-  // click the whiteboard through the canvas
-  await page.mouse.click(560, 330);
-  await page.waitForTimeout(2400);
+  // Click the whiteboard through the canvas (not through its label). Derive
+  // the point from the label's screen position — a magic pixel coordinate
+  // drifted onto the polaroids whenever the camera or layout changed.
+  await stableLabelBox(page); // let the flight home finish first
+  const experienceLabel = await page.locator('.room-label', { hasText: 'Experience' }).boundingBox();
+  await page.mouse.click(
+    experienceLabel.x + experienceLabel.width / 2,
+    experienceLabel.y + experienceLabel.height + 70,
+  );
+  await section(page, 'Experience');
   ok('drawer opens on object click', await page.locator('.room-sheet.is-open').count() === 1);
   ok('drawer shows the right section',
      (await page.locator('.room-sheet h2').innerText()).trim() === 'Experience',
      await page.locator('.room-sheet h2').innerText());
+  // visibility transitions over 0.3s, so wait for it to actually flip rather
+  // than sampling an opacity-0 label that is still technically visible.
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector('.room-label')).visibility === 'hidden',
+    null,
+    { timeout: 10000 },
+  );
   ok('labels hidden while focused',
-     await page.locator('.room-label.is-away').count() === 9 &&
+     (await page.locator('.room-label.is-away').count()) === 9 &&
        !(await page.locator('.room-label').first().isVisible()),
      `away=${await page.locator('.room-label.is-away').count()}`);
   await page.screenshot({ path: `${OUT}-desktop-panel.png` });
@@ -63,7 +163,9 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   // The reported bug: the drawer appeared to jump. It was the canvas sliding
   // sideways at the same time as the camera flew. Guard both halves.
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1400);
+  await closed(page);
+  await settledTransform(page, '.room-sheet');
+  // Timed on purpose: this samples transform values across the animation.
   const slide = await page.evaluate(async () => {
     const sheet = document.querySelector('.room-sheet');
     const canvas = document.querySelector('.room-canvas');
@@ -90,33 +192,42 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   ok('room does not slide while the drawer opens', canvasX.every((v) => v === 0),
      `canvas moved to ${[...new Set(canvasX)].join(',')}`);
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1000);
+  await closed(page);
 
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1200);
+  await closed(page);
   ok('Escape closes the drawer', !(await page.locator('.room-sheet.is-open').count()));
 
   // arrow keys walk the room
   await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(1600);
+  await page.waitForFunction(() => !!document.querySelector('.room-sheet.is-open h2'), null, { timeout: 10000 });
   const first = await page.locator('.room-sheet h2').innerText();
   await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(1600);
+  await page.waitForFunction(
+    (previous) => {
+      const h2 = document.querySelector('.room-sheet.is-open h2');
+      return h2 && h2.textContent.trim() !== previous;
+    },
+    first.trim(),
+    { timeout: 10000 },
+  );
   const second = await page.locator('.room-sheet h2').innerText();
   ok('arrow keys move between sections', first !== second, `${first} -> ${second}`);
 
-  // every section renders content
+  // Every section renders content. The nav bar is mobile-only (display:none
+  // on desktop), so click its buttons through the DOM — that still exercises
+  // open() and the URL route, which is what this check is about.
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(900);
+  await closed(page);
   const sections = await page.evaluate(async () => {
     const out = [];
-    const btns = [...document.querySelectorAll('.room-nav button')];
-    for (const b of btns) {
-      b.click();
-      await new Promise((r) => setTimeout(r, 260));
+    const buttons = [...document.querySelectorAll('.room-nav button')];
+    for (const button of buttons) {
+      button.click();
+      await new Promise((r) => requestAnimationFrame(() => r()));
       const h2 = document.querySelector('.room-sheet h2')?.innerText ?? '';
       const chars = document.querySelector('.room-sheet-in')?.innerText.length ?? 0;
-      out.push([b.innerText.trim(), h2, chars]);
+      out.push([button.innerText.trim(), h2, chars]);
     }
     return out;
   });
@@ -126,11 +237,8 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
   // the pegboard hangs the actual marks, not grey tool silhouettes
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(1000);
-  const pegTextures = await page.evaluate(() => {
-    // CanvasTexture-backed planes are the logos; count the canvases we made
-    return document.querySelectorAll('canvas').length;
-  });
+  await closed(page);
+  const pegTextures = await page.evaluate(() => document.querySelectorAll('canvas').length);
   ok('the scene still renders one canvas', pegTextures === 1, `${pegTextures}`);
 
   ok('no console errors', errors.length === 0, errors.join(' | '));
@@ -143,7 +251,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
   });
   await m.goto(URL, { waitUntil: 'load' });
-  await m.waitForTimeout(4500);
+  await ready(m);
   await m.screenshot({ path: `${OUT}-mobile-home.png` });
 
   ok('mobile nav is visible', await m.locator('.room-nav').isVisible());
@@ -151,7 +259,8 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
      !(await m.locator('.room-label').first().isVisible().catch(() => false)));
 
   await m.locator('.room-nav button', { hasText: 'Projects' }).click();
-  await m.waitForTimeout(1800);
+  await section(m, 'Projects');
+  await settledTransform(m, '.room-sheet');
   ok('mobile drawer opens', await m.locator('.room-sheet.is-open').count() === 1);
   ok('mobile drawer is full width',
      (await m.locator('.room-sheet').boundingBox()).width === 390);
@@ -167,10 +276,11 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   const r = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await r.emulateMedia({ reducedMotion: 'reduce' });
   await r.goto(URL, { waitUntil: 'load' });
-  await r.waitForTimeout(4000);
+  await ready(r);
   // Reduced motion should cut the camera flight but still show the drawer
   // arriving. Killing its transition outright made it teleport, which is what
   // "it jumps" turned out to be for anyone with the OS setting on.
+  // Timed on purpose: samples the opacity transition across its window.
   const fade = await r.evaluate(async () => {
     const sheet = document.querySelector('.room-sheet');
     const seen = []; let go = true;
@@ -193,7 +303,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
     HTMLCanvasElement.prototype.getContext = function () { return null; };
   });
   await n.goto(URL, { waitUntil: 'load' });
-  await n.waitForTimeout(2000);
+  await n.locator('.room-fallback').waitFor({ state: 'visible', timeout: 15000 });
   const text = await n.locator('.room-fallback').innerText().catch(() => '');
   ok('fallback renders without WebGL', text.length > 2000, `${text.length} chars`);
   ok('fallback still lists every section',
@@ -208,7 +318,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
   const loErrors = [];
   lo.on('pageerror', (e) => loErrors.push(e.message));
   await lo.goto(URL + '?fx=0', { waitUntil: 'load' });
-  await lo.waitForTimeout(4000);
+  await ready(lo);
   ok('renders with effects disabled', await lo.locator('canvas').count() === 1 && loErrors.length === 0,
      loErrors.join(' | '));
   await lo.screenshot({ path: `${OUT}-nofx.png` });

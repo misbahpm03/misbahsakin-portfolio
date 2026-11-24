@@ -1,34 +1,23 @@
 /**
- * Contact Configuration
+ * Contact details and EmailJS settings for the brief form.
  *
- * Customize your contact details and EmailJS settings here.
- * For EmailJS setup: https://www.emailjs.com/docs/
- *
- * EmailJS Template variables used by the form:
+ * EmailJS template variables used by the form:
  *   {{from_name}}, {{from_email}}, {{subject}}, {{message}}, {{to_email}}
  *
- * Steps:
- * 1. Create an EmailJS account at https://www.emailjs.com/
- * 2. Add an email service (Gmail, Outlook, etc.)
- * 3. Create an email template with the variables above
- * 4. Get your Service ID, Template ID, and Public Key from the dashboard
+ * EmailJS public keys are client-side by design, so the key below is not a
+ * secret. The EmailJS dashboard must restrict allowed origins to the
+ * production domain; without that, any site can send mail through this account.
  */
 
 export const contactConfig = {
-  /** Your email address for mailto: links */
-  email: "Misbahsakin1@gmail.com",
-  
-  /** WhatsApp QR link or number - opens chat via wa.me */
-  whatsappLink: "https://wa.me/qr/W5PEBGA46PW4F1",
-  
-  /** Telegram username (without @) - opens chat via t.me */
-  telegramUsername: "misbahsakin",
-  
-  /** Email address where form submissions will be sent */
-  formRecipientEmail: "Misbahsakin1@gmail.com",
+  /** Email address shown on the contact page */
+  email: "misbahsakin1@gmail.com",
+
+  /** Email address that receives brief-form submissions */
+  formRecipientEmail: "misbahsakin1@gmail.com",
 };
 
-/** EmailJS configuration - replace with your own credentials */
+/** EmailJS service, template and public key from the EmailJS dashboard */
 export const emailJsConfig = {
   serviceId: "service_918yb0u",
   templateId: "template_kh2qwfu",
