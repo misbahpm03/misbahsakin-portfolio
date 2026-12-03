@@ -570,63 +570,75 @@ function CautionBoard() {
   const footer = CAUTION_BOARD.footer.split('\n');
   // A lamp-lit night room needs the sign to carry its own light; in day it
   // should just be paper-bright, not glowing.
-  const glow = C.lampOn ? 0.75 : 0.15;
+  const glow = C.lampOn ? 0.35 : 0.05;
+  const planks = [
+    { x: -0.225, c: '#A9743F' },
+    { x: 0, c: '#B98650' },
+    { x: 0.225, c: '#9E6B39' },
+  ];
   return (
     <group position={[2.4, 0, 0.6]} rotation={[0, -0.42, 0]} scale={0.78}>
-      {/* One board, one printed face. The folding A-frame is suggested by a
-          slim pair of rear struts, not a second full panel. */}
-      <Box
-        position={[0, 0.58, 0]}
-        size={[0.68, 1.1, 0.03]}
-        color="#FFD42A"
-        emissive="#FFBE00"
-        emissiveIntensity={glow}
-        shadow
-      />
-      {[-0.29, 0.29].map((x) => (
+      {/* a framed wooden placard: three planks, a dark rail and nail heads */}
+      <Box position={[0, 0.58, 0]} size={[0.72, 1.14, 0.035]} color="#3E2B1B" emissive="#2A1B10" emissiveIntensity={glow} shadow />
+      {planks.map((p) => (
+        <Box
+          key={p.x}
+          position={[p.x, 0.58, 0.021]}
+          size={[0.215, 1.06, 0.012]}
+          color={p.c}
+          emissive="#8A5A2A"
+          emissiveIntensity={glow}
+          edge={false}
+        />
+      ))}
+      {[-0.3, 0.3].map((x) => (
         <Box
           key={`strut-${x}`}
           position={[x, 0.5, -0.24]}
           rotation={[-0.32, 0, 0]}
-          size={[0.035, 1.0, 0.02]}
-          color="#C99B00"
-          emissive="#8A6A00"
-          emissiveIntensity={glow * 0.5}
+          size={[0.045, 1.0, 0.025]}
+          color="#5A3B23"
+          emissive="#3A2416"
+          emissiveIntensity={glow}
         />
       ))}
-      <Box position={[-0.31, 0.025, 0.02]} size={[0.12, 0.05, 0.12]} color="#D9A800" />
-      <Box position={[0.31, 0.025, 0.02]} size={[0.12, 0.05, 0.12]} color="#D9A800" />
-      {/* a handle cut-out at the top, kept narrow so it reads as a hole */}
-      <Box position={[-0.17, 1.18, 0]} size={[0.05, 0.09, 0.03]} color="#FFD42A" />
-      <Box position={[0.17, 1.18, 0]} size={[0.05, 0.09, 0.03]} color="#FFD42A" />
-      <Box position={[0, 1.22, 0]} size={[0.39, 0.03, 0.03]} color="#FFD42A" />
+      <Box position={[-0.31, 0.025, 0.02]} size={[0.13, 0.05, 0.13]} color="#4A3020" />
+      <Box position={[0.31, 0.025, 0.02]} size={[0.13, 0.05, 0.13]} color="#4A3020" />
+      {[-0.28, 0.28].map((x) =>
+        [0.18, 0.98].map((y) => (
+          <mesh key={`nail-${x}-${y}`} position={[x, y, 0.03]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.011, 0.011, 0.008, 10]} />
+            <meshStandardMaterial color="#9AA3A6" metalness={0.7} roughness={0.35} />
+          </mesh>
+        )),
+      )}
 
       <group
-        position={[0, 0, 0.018]}
+        position={[0, 0, 0.03]}
         onClick={(e) => e.stopPropagation()}
         onPointerOver={(e) => e.stopPropagation()}
       >
-        <Ink position={[0, 1.0, 0]} size={0.085} color="#141414" anchorX="center" bold>
+        <Ink position={[0, 1.0, 0]} size={0.085} color="#F4EADA" anchorX="center" bold>
           {CAUTION_BOARD.headline}
         </Ink>
-        <mesh position={[0, 0.71, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <ringGeometry args={[0.125, 0.15, 3]} />
-          <meshBasicMaterial color="#D9362B" side={THREE.DoubleSide} />
+        {/* crossed wrench and screwdriver in a painted circular badge */}
+        <mesh position={[0, 0.71, 0]}>
+          <ringGeometry args={[0.13, 0.15, 32]} />
+          <meshBasicMaterial color="#F0B457" side={THREE.DoubleSide} />
         </mesh>
-        {/* the little worker and broom, kept inside the triangle */}
-        <mesh position={[0.015, 0.7, 0.002]}>
-          <sphereGeometry args={[0.014, 8, 6]} />
-          <meshBasicMaterial color="#D9362B" />
-        </mesh>
-        <Box position={[0.015, 0.66, 0.002]} size={[0.008, 0.045, 0.002]} color="#D9362B" edge={false} />
-        <Box position={[0.04, 0.65, 0.002]} rotation={[0, 0, -0.6]} size={[0.006, 0.06, 0.002]} color="#D9362B" edge={false} />
+        <group position={[0, 0.71, 0.002]}>
+          <Box rotation={[0, 0, 0.62]} size={[0.022, 0.18, 0.003]} color="#F4EADA" emissive="#F4EADA" emissiveIntensity={0.55} edge={false} />
+          <Box position={[0.052, 0.072, 0]} rotation={[0, 0, 0.62]} size={[0.055, 0.02, 0.003]} color="#F4EADA" emissive="#F4EADA" emissiveIntensity={0.55} edge={false} />
+          <Box rotation={[0, 0, -0.62]} size={[0.018, 0.17, 0.003]} color="#F0B457" emissive="#F0B457" emissiveIntensity={0.6} edge={false} />
+          <Box position={[-0.048, -0.07, 0]} rotation={[0, 0, -0.62]} size={[0.03, 0.028, 0.003]} color="#F0B457" emissive="#F0B457" emissiveIntensity={0.6} edge={false} />
+        </group>
         {title.map((line, i) => (
-          <Ink key={`title-${i}`} position={[0, 0.42 - i * 0.09, 0]} size={0.062} color="#141414" anchorX="center" bold>
+          <Ink key={`title-${i}`} position={[0, 0.42 - i * 0.09, 0]} size={0.062} color="#F4EADA" anchorX="center" bold>
             {line}
           </Ink>
         ))}
         {footer.map((line, i) => (
-          <Ink key={`footer-${i}`} position={[0, 0.15 - i * 0.075, 0]} size={0.048} color="#141414" anchorX="center" bold>
+          <Ink key={`footer-${i}`} position={[0, 0.15 - i * 0.075, 0]} size={0.048} color="#F4EADA" anchorX="center" bold>
             {line}
           </Ink>
         ))}
