@@ -11,6 +11,7 @@ import {
 } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  CAUTION_BOARD,
   EASTER_EGG_FACT,
   HINTS,
   NAV_LABEL,
@@ -555,6 +556,55 @@ function WallClock() {
       <Ink position={[0, -0.09, 0.038]} size={0.032} color="#1E2A31" anchorX="center">
         {`${time} DHAKA`}
       </Ink>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * A folding floor sign: work in progress, updates coming soon
+ * ------------------------------------------------------------------ */
+
+function CautionBoard() {
+  const title = CAUTION_BOARD.title.split('\n');
+  const footer = CAUTION_BOARD.footer.split('\n');
+  return (
+    <group position={[2.4, 0, 0.6]} rotation={[0, -0.42, 0]}>
+      {/* two splayed legs, so it reads as a folding A-frame from the side */}
+      {/* the face stays upright so its printing is never buried in the panel */}
+      <Box position={[0, 0.48, 0.09]} size={[0.5, 0.92, 0.024]} color="#F2C400" emissive="#8A6A00" emissiveIntensity={0.3} shadow />
+      <Box position={[0, 0.48, -0.13]} rotation={[-0.26, 0, 0]} size={[0.5, 0.92, 0.024]} color="#E0B000" emissive="#7A5A00" emissiveIntensity={0.25} />
+      <Box position={[-0.24, 0.02, 0.13]} size={[0.1, 0.04, 0.1]} color="#D9A800" />
+      <Box position={[0.24, 0.02, 0.13]} size={[0.1, 0.04, 0.1]} color="#D9A800" />
+      {/* the handle: two uprights leaving a gap at the top */}
+      <Box position={[-0.14, 0.96, 0.09]} size={[0.045, 0.08, 0.024]} color="#F2C400" />
+      <Box position={[0.14, 0.96, 0.09]} size={[0.045, 0.08, 0.024]} color="#F2C400" />
+      <Box position={[0, 1.0, 0.09]} size={[0.32, 0.025, 0.024]} color="#F2C400" />
+
+      <group
+        position={[0, 0, 0.108]}
+        onClick={(e) => e.stopPropagation()}
+        onPointerOver={(e) => e.stopPropagation()}
+      >
+        <Ink position={[0, 0.82, 0]} size={0.052} color="#141414" anchorX="center">
+          {CAUTION_BOARD.headline}
+        </Ink>
+        <mesh position={[0, 0.56, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <ringGeometry args={[0.075, 0.095, 3]} />
+          <meshBasicMaterial color="#D9362B" side={THREE.DoubleSide} />
+        </mesh>
+        <Box position={[0, 0.55, 0.002]} size={[0.012, 0.05, 0.002]} color="#D9362B" edge={false} />
+        <Box position={[0.018, 0.55, 0.002]} rotation={[0, 0, -0.5]} size={[0.008, 0.045, 0.002]} color="#D9362B" edge={false} />
+        {title.map((line, i) => (
+          <Ink key={`title-${i}`} position={[0, 0.36 - i * 0.075, 0]} size={0.042} color="#141414" anchorX="center">
+            {line}
+          </Ink>
+        ))}
+        {footer.map((line, i) => (
+          <Ink key={`footer-${i}`} position={[0, 0.16 - i * 0.065, 0]} size={0.032} color="#141414" anchorX="center">
+            {line}
+          </Ink>
+        ))}
+      </group>
     </group>
   );
 }
@@ -2292,6 +2342,7 @@ export function Room({
       <DeskToy still={reducedMotion} />
       <PortfolioBook active={active} />
       <FlyingPlane still={reducedMotion} active={active} tourFocus={tourFocus} />
+      <CautionBoard />
 
       {/* Grounds the furniture. Without it everything hovers a millimetre
           off the floor, which is the tell that a room is not a room. */}

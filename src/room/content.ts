@@ -48,6 +48,13 @@ export type SectionId =
 /** The deployed portfolio. Shared by the book object and the SEO build. */
 export const SITE_URL = 'https://misbahsakin.vercel.app';
 
+/** Copy for the little floor sign in the room. */
+export const CAUTION_BOARD = {
+  headline: 'CAUTION',
+  title: 'WORK IN\nPROGRESS',
+  footer: 'UPDATES\nCOMING SOON',
+};
+
 /** One line shown under each object's label while it is hovered or focused. */
 export const HINTS: Record<SectionId, string> = {
   laptop: 'How I work — and what I own end to end.',
