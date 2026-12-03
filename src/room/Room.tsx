@@ -572,7 +572,7 @@ function CautionBoard() {
   // should just be paper-bright, not glowing.
   const glow = C.lampOn ? 0.75 : 0.15;
   return (
-    <group position={[2.4, 0, 0.6]} rotation={[0, -0.42, 0]}>
+    <group position={[2.4, 0, 0.6]} rotation={[0, -0.42, 0]} scale={0.78}>
       {/* One board, one printed face. The folding A-frame is suggested by a
           slim pair of rear struts, not a second full panel. */}
       <Box
@@ -606,11 +606,11 @@ function CautionBoard() {
         onClick={(e) => e.stopPropagation()}
         onPointerOver={(e) => e.stopPropagation()}
       >
-        <Ink position={[0, 1.0, 0]} size={0.075} color="#141414" anchorX="center">
+        <Ink position={[0, 1.0, 0]} size={0.085} color="#141414" anchorX="center" bold>
           {CAUTION_BOARD.headline}
         </Ink>
         <mesh position={[0, 0.71, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <ringGeometry args={[0.11, 0.135, 3]} />
+          <ringGeometry args={[0.125, 0.15, 3]} />
           <meshBasicMaterial color="#D9362B" side={THREE.DoubleSide} />
         </mesh>
         {/* the little worker and broom, kept inside the triangle */}
@@ -621,12 +621,12 @@ function CautionBoard() {
         <Box position={[0.015, 0.66, 0.002]} size={[0.008, 0.045, 0.002]} color="#D9362B" edge={false} />
         <Box position={[0.04, 0.65, 0.002]} rotation={[0, 0, -0.6]} size={[0.006, 0.06, 0.002]} color="#D9362B" edge={false} />
         {title.map((line, i) => (
-          <Ink key={`title-${i}`} position={[0, 0.42 - i * 0.09, 0]} size={0.055} color="#141414" anchorX="center">
+          <Ink key={`title-${i}`} position={[0, 0.42 - i * 0.09, 0]} size={0.062} color="#141414" anchorX="center" bold>
             {line}
           </Ink>
         ))}
         {footer.map((line, i) => (
-          <Ink key={`footer-${i}`} position={[0, 0.15 - i * 0.075, 0]} size={0.042} color="#141414" anchorX="center">
+          <Ink key={`footer-${i}`} position={[0, 0.15 - i * 0.075, 0]} size={0.048} color="#141414" anchorX="center" bold>
             {line}
           </Ink>
         ))}
@@ -807,6 +807,7 @@ function Ink({
   color = '#1E2A31',
   anchorX = 'left',
   maxWidth,
+  bold = false,
 }: {
   children: string;
   position: [number, number, number];
@@ -816,11 +817,14 @@ function Ink({
   color?: string;
   anchorX?: 'left' | 'center' | 'right';
   maxWidth?: number;
+  /** The self-hosted mono TTF has no bold face; a hairline second pass does it. */
+  bold?: boolean;
 }) {
-  return (
+  const pass = (dx: number, key?: string) => (
     <Text
+      key={key}
       font={FONT_MONO}
-      position={position}
+      position={[position[0] + dx, position[1], position[2]]}
       rotation={rotation}
       fontSize={size}
       color={color}
@@ -828,12 +832,18 @@ function Ink({
       anchorY="middle"
       maxWidth={maxWidth}
       letterSpacing={0.04}
-      // Text is decoration on an object that is already clickable; letting it
-      // raycast separately only creates dead spots in the hotspot.
       raycast={() => null}
     >
       {children}
     </Text>
+  );
+  return bold ? (
+    <>
+      {pass(0, 'a')}
+      {pass(0.004, 'b')}
+    </>
+  ) : (
+    pass(0)
   );
 }
 
