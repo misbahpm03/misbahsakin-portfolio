@@ -10,7 +10,15 @@ import {
   useTexture,
 } from '@react-three/drei';
 import * as THREE from 'three';
-import { NAV_LABEL, SECTION_ORDER, SITE_URL, type SectionId } from './content';
+import {
+  EASTER_EGG_FACT,
+  HINTS,
+  NAV_LABEL,
+  POLAROID_NOTES,
+  SECTION_ORDER,
+  SITE_URL,
+  type SectionId,
+} from './content';
 import { LOGOS } from './logos';
 
 /**
@@ -125,6 +133,8 @@ const HOME: Pose = { pos: [0.55, 1.66, 4.75], target: [0.45, 1.44, -2.0] };
  *  the middle of the back wall (roadmap, polaroids, desk) and pulled back with
  *  a wider lens, so a phone sees the room rather than a crop of it. */
 const HOME_PORTRAIT: Pose = { pos: [-0.2, 2.1, 5.6], target: [-0.2, 1.55, -2.9] };
+/** The guided tour pans from one spot: the camera turns, it does not travel. */
+const PANORAMA_POS: [number, number, number] = [0.55, 1.95, 5.4];
 const FOV = 42;
 const FOV_PORTRAIT = 52;
 
@@ -367,6 +377,8 @@ function Hotspot({
   id,
   labelAt,
   active,
+  tourFocus,
+  reducedMotion,
   onOpen,
   children,
 }: {
@@ -374,13 +386,28 @@ function Hotspot({
   /** where the floating label hangs, in world space */
   labelAt: [number, number, number];
   active: SectionId | null;
+  tourFocus?: SectionId | null;
+  reducedMotion: boolean;
   onOpen: (id: SectionId) => void;
   children: React.ReactNode;
 }) {
   const [hovered, setHovered] = React.useState(false);
   const group = React.useRef<THREE.Group>(null);
-  const lit = hovered || active === id;
+  const lift = React.useRef<THREE.Group>(null);
+  const lit = hovered || active === id || tourFocus === id;
   const C = usePalette();
+
+  // A few centimetres of lift is enough to say "this is alive" without
+  // disturbing the object's place on the wall or desk.
+  useFrame((_, delta) => {
+    if (!lift.current) return;
+    if (reducedMotion) {
+      lift.current.position.y = lit ? 0.055 : 0;
+      return;
+    }
+    const t = 1 - Math.exp(-12 * delta);
+    lift.current.position.y += ((lit ? 0.055 : 0) - lift.current.position.y) * t;
+  });
 
   // Walk the subtree and warm every outline. Cheaper than threading a
   // colour prop through every primitive, and it catches nested meshes.
@@ -420,7 +447,7 @@ function Hotspot({
         onOpen(id);
       }}
     >
-      {children}
+      <group ref={lift}>{children}</group>
       {/* Kept mounted and hidden with CSS. Unmounting nine drei portals in the
           same frame the drawer opens cost a ~65ms hitch — the visible glitch.
           The label is a real button: it names the object, so clicking it should
@@ -431,6 +458,7 @@ function Hotspot({
           type="button"
           className={`room-label${lit ? ' is-lit' : ''}${active ? ' is-away' : ''}`}
           tabIndex={active ? -1 : 0}
+          aria-label={`${NAV_LABEL[id]}. ${HINTS[id]}`}
           onClick={(e) => {
             e.stopPropagation();
             onOpen(id);
@@ -441,8 +469,92 @@ function Hotspot({
           onBlur={() => setHovered(false)}
         >
           {NAV_LABEL[id]}
+          <span className="room-hint" aria-hidden="true">{HINTS[id]}</span>
         </button>
       </Html>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * A clock on the back wall, always showing Dhaka time
+ * ------------------------------------------------------------------ */
+
+const DHAKA_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Dhaka',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
+function WallClock() {
+  const C = usePalette();
+  const [time, setTime] = React.useState(() => DHAKA_TIME.format(new Date()));
+  React.useEffect(() => {
+    const tick = () => setTime(DHAKA_TIME.format(new Date()));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const [hours, minutes] = time.split(':').map(Number);
+  const hourAngle = -((hours % 12) + minutes / 60) * (Math.PI / 6);
+  const minuteAngle = -minutes * (Math.PI / 30);
+
+  return (
+    // Above and to the right of the bookcase: the Education label sits well
+    // below it, so the two never collide.
+    <group position={[4.4, 2.6, WALL_Z + 0.1]}>
+      {/* brass case and cream face */}
+      <mesh rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.25, 0.25, 0.06, 40]} />
+        <meshStandardMaterial
+          color="#B8894A"
+          metalness={0.55}
+          roughness={0.4}
+          emissive="#8A5A22"
+          emissiveIntensity={0.25}
+        />
+        <Outline threshold={40} color={C.edge} />
+      </mesh>
+      <mesh position={[0, 0, 0.032]}>
+        <circleGeometry args={[0.215, 40]} />
+        <meshStandardMaterial
+          color="#F4EADA"
+          emissive="#C9BFA8"
+          emissiveIntensity={0.35}
+          roughness={0.7}
+        />
+      </mesh>
+      {/* hour numerals and the remaining tick marks */}
+      <Ink position={[0, 0.15, 0.036]} size={0.055} color="#1E2A31" anchorX="center">12</Ink>
+      <Ink position={[0.15, 0, 0.036]} size={0.055} color="#1E2A31" anchorX="center">3</Ink>
+      <Ink position={[-0.15, 0, 0.036]} size={0.055} color="#1E2A31" anchorX="center">9</Ink>
+      {Array.from({ length: 12 }, (_, i) => {
+        if (i % 3 === 0) return null;
+        const a = (i / 12) * Math.PI * 2;
+        return (
+          <mesh key={i} position={[Math.sin(a) * 0.18, Math.cos(a) * 0.18, 0.036]} rotation={[0, 0, -a]}>
+            <planeGeometry args={[0.008, 0.022]} />
+            <meshBasicMaterial color="#6B6355" />
+          </mesh>
+        );
+      })}
+      <group rotation={[0, 0, hourAngle]}>
+        <Box position={[0, 0.055, 0.042]} size={[0.02, 0.11, 0.008]} color="#1E2A31" edge={false} />
+      </group>
+      <group rotation={[0, 0, minuteAngle]}>
+        <Box position={[0, 0.085, 0.046]} size={[0.012, 0.17, 0.008]} color="#1E2A31" edge={false} />
+      </group>
+      <mesh position={[0, 0, 0.05]}>
+        <sphereGeometry args={[0.022, 10, 8]} />
+        <meshStandardMaterial color="#D6542F" metalness={0.3} roughness={0.5} />
+      </mesh>
+      {/* Both on the face: a label below the dial would collide with the
+          Education pill now that the clock sits lower. */}
+      <Ink position={[0, -0.09, 0.038]} size={0.032} color="#1E2A31" anchorX="center">
+        {`${time} DHAKA`}
+      </Ink>
     </group>
   );
 }
@@ -669,13 +781,14 @@ function Whiteboard() {
   // month the role did and ends the month it ended, so the wall tells the true
   // story (Sheba first, Riseup PM now) before you ever click it. Dates mirror
   // the Experience entries in content.ts.
+  const [hoveredBar, setHoveredBar] = React.useState<number | null>(null);
   const end = nowMonth();
   const lanes = [
-    { from: monthsSince2023(2025, 12), to: end, c: C.amber, label: 'RISEUP LABS · PM, B2B' },
-    { from: monthsSince2023(2024, 10), to: monthsSince2023(2025, 12), c: C.cool, label: 'SHEBA · PRODUCT MANAGER' },
-    { from: monthsSince2023(2024, 4), to: monthsSince2023(2024, 10), c: C.cool, label: 'SHEBA · APM' },
+    { from: monthsSince2023(2025, 12), to: end, c: C.amber, label: 'RISEUP LABS · PM, B2B', when: 'Dec 2025 — now' },
+    { from: monthsSince2023(2024, 10), to: monthsSince2023(2025, 11), c: C.cool, label: 'SHEBA · PRODUCT MANAGER', when: 'Oct 2024 — Nov 2025' },
+    { from: monthsSince2023(2024, 4), to: monthsSince2023(2024, 9), c: C.cool, label: 'SHEBA · APM', when: 'Apr 2024 — Sep 2024' },
     // Six-month trainee programme, per the Experience entry in content.ts.
-    { from: monthsSince2023(2023, 1), to: monthsSince2023(2023, 7), c: C.flare, label: 'RISEUP LABS · QA' },
+    { from: monthsSince2023(2023, 1), to: monthsSince2023(2023, 7), c: C.flare, label: 'RISEUP LABS · QA', when: 'Jan 2023 — Jun 2023' },
   ];
   const AX0 = -1.12;
   const AXW = 2.12;
@@ -721,10 +834,31 @@ function Whiteboard() {
             >
               {l.label}
             </Ink>
-            <mesh position={[x0 + w / 2, ys[i], 0.05]}>
+            <mesh
+              position={[x0 + w / 2, ys[i], 0.05]}
+              onPointerOver={(e) => {
+                e.stopPropagation();
+                setHoveredBar(i);
+              }}
+              onPointerOut={() => setHoveredBar((current) => (current === i ? null : current))}
+            >
               <planeGeometry args={[w, 0.075]} />
-              <meshStandardMaterial color={l.c} emissive={l.c} emissiveIntensity={0.45} />
+              <meshStandardMaterial
+                color={l.c}
+                emissive={l.c}
+                emissiveIntensity={hoveredBar === i ? 0.9 : 0.45}
+              />
             </mesh>
+            {hoveredBar === i && (
+              <Html
+                position={[x0 + w / 2, ys[i] + 0.15, 0.07]}
+                center
+                zIndexRange={[20, 0]}
+                wrapperClass="room-label-wrap"
+              >
+                <div className="room-tip">{l.when}</div>
+              </Html>
+            )}
           </group>
         );
       })}
@@ -1024,9 +1158,64 @@ function CameraTable() {
 }
 
 /** Community & organising — pinned, not framed. These are snapshots. */
-function Polaroids() {
+type Shot = { x: number; y: number; r: number; c: string; cap: string };
+
+/** One polaroid. Click it to turn it over and read the note on the back. */
+function Polaroid({
+  shot,
+  flipped,
+  onFlip,
+}: {
+  shot: Shot;
+  flipped: boolean;
+  onFlip: () => void;
+}) {
   const C = usePalette();
-  const shots = [
+  const card = React.useRef<THREE.Group>(null);
+  useFrame((_, delta) => {
+    if (!card.current) return;
+    const diff = Math.atan2(
+      Math.sin((flipped ? Math.PI : 0) - card.current.rotation.y),
+      Math.cos((flipped ? Math.PI : 0) - card.current.rotation.y),
+    );
+    card.current.rotation.y += diff * (1 - Math.exp(-11 * delta));
+  });
+  return (
+    <group
+      position={[shot.x, shot.y, 0.01]}
+      rotation={[0, 0, shot.r]}
+      onClick={(e) => {
+        e.stopPropagation();
+        onFlip();
+      }}
+    >
+      <group ref={card}>
+        {/* polaroid: white border, image inset high, caption space below */}
+        <Box size={[0.36, 0.42, 0.012]} color="#EFEAE0" roughness={0.95} shadow />
+        <mesh position={[0, 0.045, 0.008]}>
+          <planeGeometry args={[0.3, 0.28]} />
+          <meshStandardMaterial color={shot.c} roughness={0.9} />
+        </mesh>
+        <Ink position={[0, -0.155, 0.01]} size={0.032} anchorX="center" maxWidth={0.34}>
+          {shot.cap}
+        </Ink>
+        <Box position={[0, 0.23, 0.012]} size={[0.035, 0.035, 0.012]} color={C.flare} edge={false} />
+        {/* the back, with a sentence about what the snapshot meant */}
+        <mesh position={[0, 0, -0.008]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.34, 0.4]} />
+          <meshStandardMaterial color="#D8D2C6" roughness={1} />
+        </mesh>
+        <Ink position={[0, 0, -0.01]} rotation={[0, Math.PI, 0]} size={0.024} anchorX="center" maxWidth={0.29} color="#1E2A31">
+          {POLAROID_NOTES[shot.cap] ?? shot.cap}
+        </Ink>
+      </group>
+    </group>
+  );
+}
+
+function Polaroids() {
+  const [flipped, setFlipped] = React.useState<number | null>(null);
+  const shots: Shot[] = [
     { x: -0.46, y: 0.24, r: -0.07, c: '#7FA8B8', cap: 'HULT PRIZE' },
     { x: 0.0, y: 0.3, r: 0.05, c: '#C89A6A', cap: 'IEEE' },
     { x: 0.46, y: 0.23, r: -0.04, c: '#89A87E', cap: 'BANGLALINK' },
@@ -1039,18 +1228,12 @@ function Polaroids() {
       {/* string the photos hang from */}
       <Box position={[0, 0.52, 0]} size={[1.34, 0.008, 0.008]} color="#6B6257" edge={false} />
       {shots.map((s, i) => (
-        <group key={i} position={[s.x, s.y, 0.01]} rotation={[0, 0, s.r]}>
-          {/* polaroid: white border, image inset high, caption space below */}
-          <Box size={[0.36, 0.42, 0.012]} color="#EFEAE0" roughness={0.95} shadow />
-          <mesh position={[0, 0.045, 0.008]}>
-            <planeGeometry args={[0.3, 0.28]} />
-            <meshStandardMaterial color={s.c} roughness={0.9} />
-          </mesh>
-          <Ink position={[0, -0.155, 0.01]} size={0.032} anchorX="center" maxWidth={0.34}>
-            {s.cap}
-          </Ink>
-          <Box position={[0, 0.23, 0.012]} size={[0.035, 0.035, 0.012]} color={C.flare} edge={false} />
-        </group>
+        <Polaroid
+          key={i}
+          shot={s}
+          flipped={flipped === i}
+          onFlip={() => setFlipped((current) => (current === i ? null : i))}
+        />
       ))}
     </group>
   );
@@ -1255,6 +1438,141 @@ function Phone() {
         <planeGeometry args={[0.13, 0.26]} />
         <meshStandardMaterial color="#123A2C" emissive="#4FD199" emissiveIntensity={0.5} />
       </mesh>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * A small thing to find, not a tenth section
+ * ------------------------------------------------------------------ */
+
+function FlyingPlane({
+  still,
+  active,
+  tourFocus,
+}: {
+  still: boolean;
+  active: SectionId | null;
+  tourFocus: SectionId | null;
+}) {
+  const [found, setFound] = React.useState(false);
+  const plane = React.useRef<THREE.Group>(null);
+  const propeller = React.useRef<THREE.Group>(null);
+
+  // Moving to another section dismisses the note — it belongs to the plane,
+  // not to whatever you are reading next.
+  React.useEffect(() => setFound(false), [active, tourFocus]);
+
+  useFrame((state, delta) => {
+    if (!plane.current) return;
+    const t = still ? 0 : state.clock.elapsedTime * 0.42;
+    const x = 0.2 + Math.cos(t) * 1.7;
+    const z = 1.2 + Math.sin(t) * 0.5;
+    const heading = Math.atan2(-1.7 * Math.sin(t), 0.5 * Math.cos(t));
+    plane.current.position.set(x, 0.8 + (still ? 0 : Math.sin(t * 4) * 0.02), z);
+    plane.current.rotation.set(still ? 0 : -0.05, heading, still ? 0 : -0.1);
+    if (propeller.current && !still) propeller.current.rotation.z += delta * 22;
+  });
+
+  return (
+    <group ref={plane} position={[1.9, 0.8, 1.2]}>
+      <group
+        onClick={(e) => {
+          e.stopPropagation();
+          setFound((v) => !v);
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          document.body.style.cursor = 'pointer';
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = 'auto';
+        }}
+      >
+        {/* Emissive surfaces keep the little plane legible in the dark room;
+            the same shapes still read as paper and wood in day mode. */}
+        <Box
+          position={[0, 0, 0]}
+          size={[0.11, 0.1, 0.54]}
+          color="#F4EADA"
+          emissive="#8A6F49"
+          emissiveIntensity={0.45}
+          shadow
+        />
+        <Box
+          position={[0, 0.058, 0.02]}
+          size={[0.68, 0.016, 0.15]}
+          color="#F0B457"
+          emissive="#F0B457"
+          emissiveIntensity={0.55}
+        />
+        <Box
+          position={[0, 0.052, -0.21]}
+          size={[0.34, 0.014, 0.09]}
+          color="#F0B457"
+          emissive="#F0B457"
+          emissiveIntensity={0.5}
+        />
+        <Box
+          position={[0, 0.105, -0.23]}
+          size={[0.014, 0.13, 0.1]}
+          color="#F0B457"
+          emissive="#F0B457"
+          emissiveIntensity={0.5}
+        />
+        {/* a painted stripe and a little cockpit window give it a face */}
+        <Box
+          position={[0, 0.055, 0.02]}
+          size={[0.1, 0.02, 0.24]}
+          color="#D6542F"
+          emissive="#D6542F"
+          emissiveIntensity={0.4}
+          edge={false}
+        />
+        <Box
+          position={[0, 0.055, -0.06]}
+          size={[0.07, 0.02, 0.09]}
+          color="#6FD3E0"
+          emissive="#6FD3E0"
+          emissiveIntensity={0.55}
+          edge={false}
+        />
+        <mesh position={[0, 0, 0.3]} rotation={[-Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[0.052, 0.1, 14]} />
+          <meshStandardMaterial
+            color="#FF6B5B"
+            emissive="#FF6B5B"
+            emissiveIntensity={0.6}
+            roughness={0.6}
+          />
+          <Outline threshold={40} color="#1A1206" />
+        </mesh>
+        <group ref={propeller} position={[0, 0, 0.36]}>
+          <Box size={[0.28, 0.014, 0.008]} color="#F4EADA" emissive="#8A6F49" emissiveIntensity={0.4} edge={false} />
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.022, 0.022, 0.02, 10]} />
+            <meshStandardMaterial color="#2E3940" />
+          </mesh>
+        </group>
+        <Box position={[0, -0.08, 0.08]} size={[0.032, 0.045, 0.032]} color="#2E3940" edge={false} />
+      </group>
+      {found && (
+        <Html position={[0, 0.55, 0]} center zIndexRange={[21, 0]} wrapperClass="room-label-wrap">
+          <div className="room-tip is-dismissable" role="status" style={{ maxWidth: 250, whiteSpace: 'normal' }}>
+            <span>{EASTER_EGG_FACT}</span>
+            <button
+              type="button"
+              aria-label="Close note"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFound(false);
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        </Html>
+      )}
     </group>
   );
 }
@@ -1761,10 +2079,13 @@ function DeskToy({ still }: { still: boolean }) {
 
 function Rig({
   focus,
+  panorama,
   instant,
   controls,
 }: {
   focus: SectionId | null;
+  /** A tour stop: hold position and only turn the view. */
+  panorama: boolean;
   instant: boolean;
   controls: React.MutableRefObject<any>;
 }) {
@@ -1790,11 +2111,14 @@ function Rig({
     // on wall, desk and floor rather than on void.
     const pose = focus ? POSES[focus] : portrait ? HOME_PORTRAIT : HOME;
     const target = new THREE.Vector3(...pose.target);
-    const pos = new THREE.Vector3(...pose.pos);
+    const pos = panorama
+      ? new THREE.Vector3(...PANORAMA_POS)
+      : new THREE.Vector3(...pose.pos);
 
     // Focus poses are still framed for a wide screen; ease them back a little
     // when the screen is narrow so the subject is not cropped on both sides.
-    if (focus) {
+    // A panorama stop has no drawer, so none of this applies to it.
+    if (focus && !panorama) {
       const pull = THREE.MathUtils.clamp(1.5 / aspect, 1, 1.35);
       pos.sub(target).multiplyScalar(pull).add(target);
 
@@ -1834,13 +2158,13 @@ function Rig({
     flying.current = true;
     // The user dragging mid-flight fights the tween; hand control back on land.
     if (controls.current) controls.current.enabled = false;
-  }, [focus, instant, camera, controls, aspect, size.width]);
+  }, [focus, panorama, instant, camera, controls, aspect, size.width]);
 
   useFrame((_, dt) => {
     if (!flying.current || !controls.current) return;
 
     elapsed.current += dt;
-    const u = Math.min(elapsed.current / FLIGHT_SECONDS, 1);
+    const u = Math.min(elapsed.current / (panorama ? 0.95 : FLIGHT_SECONDS), 1);
     // Ease in AND out. A plain per-frame lerp is fastest on its very first
     // frame and decays from there, which is exactly what reads as a jump: the
     // camera leaves at full speed and then crawls in.
@@ -1886,12 +2210,15 @@ function useCoarsePointer() {
 
 export function Room({
   active,
+  tourFocus,
   onOpen,
   onDismiss,
   reducedMotion,
   theme = 'night',
 }: {
   active: SectionId | null;
+  /** Tour stop: highlight and pan only, never a drawer or a URL change. */
+  tourFocus: SectionId | null;
   onOpen: (id: SectionId) => void;
   onDismiss: () => void;
   reducedMotion: boolean;
@@ -1929,6 +2256,7 @@ export function Room({
         <Desk />
         <Lamp coarse={isCoarse} />
         <Plant still={reducedMotion} />
+        <WallClock />
         <React.Suspense fallback={null}>
           <FramedPhoto />
         </React.Suspense>
@@ -1963,6 +2291,7 @@ export function Room({
       {/* Outside every Hotspot: the toy is play, the book is a link. */}
       <DeskToy still={reducedMotion} />
       <PortfolioBook active={active} />
+      <FlyingPlane still={reducedMotion} active={active} tourFocus={tourFocus} />
 
       {/* Grounds the furniture. Without it everything hovers a millimetre
           off the floor, which is the tell that a room is not a room. */}
@@ -1979,31 +2308,31 @@ export function Room({
         />
       )}
 
-      <Hotspot id="whiteboard" labelAt={[-1.0, 2.95, -2.9]} active={active} onOpen={onOpen}>
+      <Hotspot id="whiteboard" labelAt={[-1.0, 2.95, -2.9]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.whiteboard}
       </Hotspot>
-      <Hotspot id="corkboard" labelAt={[2.85, 2.98, -2.9]} active={active} onOpen={onOpen}>
+      <Hotspot id="corkboard" labelAt={[2.85, 2.98, -2.9]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.corkboard}
       </Hotspot>
-      <Hotspot id="pegboard" labelAt={[2.85, 0.42, -2.9]} active={active} onOpen={onOpen}>
+      <Hotspot id="pegboard" labelAt={[2.85, 0.42, -2.9]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.pegboard}
       </Hotspot>
-      <Hotspot id="shelf" labelAt={[-3.5, 1.06, -2.7]} active={active} onOpen={onOpen}>
+      <Hotspot id="shelf" labelAt={[-3.5, 1.06, -2.7]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.shelf}
       </Hotspot>
-      <Hotspot id="bookcase" labelAt={[4.3, 2.24, -2.7]} active={active} onOpen={onOpen}>
+      <Hotspot id="bookcase" labelAt={[4.3, 2.24, -2.7]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.bookcase}
       </Hotspot>
-      <Hotspot id="camera" labelAt={[-3.3, 0.06, -1.9]} active={active} onOpen={onOpen}>
+      <Hotspot id="camera" labelAt={[-3.3, 0.06, -1.9]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.camera}
       </Hotspot>
-      <Hotspot id="polaroids" labelAt={[1.05, 1.5, -2.9]} active={active} onOpen={onOpen}>
+      <Hotspot id="polaroids" labelAt={[1.05, 1.5, -2.9]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.polaroids}
       </Hotspot>
-      <Hotspot id="laptop" labelAt={[-0.92, 0.99, -0.92]} active={active} onOpen={onOpen}>
+      <Hotspot id="laptop" labelAt={[-0.92, 0.99, -0.92]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.laptop}
       </Hotspot>
-      <Hotspot id="phone" labelAt={[0.92, 1.02, -0.7]} active={active} onOpen={onOpen}>
+      <Hotspot id="phone" labelAt={[0.92, 1.02, -0.7]} active={active} tourFocus={tourFocus} reducedMotion={reducedMotion} onOpen={onOpen}>
         {objects.phone}
       </Hotspot>
 
@@ -2025,7 +2354,12 @@ export function Room({
         maxAzimuthAngle={Math.PI * 0.42}
         target={HOME.target}
       />
-      <Rig focus={active} instant={reducedMotion} controls={controls} />
+      <Rig
+        focus={active ?? tourFocus}
+        panorama={!active && tourFocus !== null}
+        instant={reducedMotion}
+        controls={controls}
+      />
      </PaletteContext.Provider>
     </Canvas>
   );

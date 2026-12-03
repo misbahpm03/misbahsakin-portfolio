@@ -26,6 +26,42 @@ function Shot({ src, alt, className }: { src: string; alt: string; className?: s
   );
 }
 
+/**
+ * An illustrative before/after comparison, drawn from the case study's own
+ * metrics. It is deliberately labelled as an illustration: these are not
+ * screenshots of a client product.
+ */
+function BeforeAfter({ comparison }: { comparison: NonNullable<CaseStudy['comparison']> }) {
+  const [pos, setPos] = React.useState(50);
+  return (
+    <section className="case-compare" aria-label="Before and after comparison">
+      <div className="case-compare-head">
+        <h2>Before / after</h2>
+        <small>Illustrative — drawn from the measured outcome</small>
+      </div>
+      <div className="case-compare-stage">
+        <div className="case-compare-side is-after">
+          {comparison.after.map((line) => <p key={line}>{line}</p>)}
+        </div>
+        <div className="case-compare-side is-before" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
+          {comparison.before.map((line) => <p key={line}>{line}</p>)}
+        </div>
+        <span className="case-compare-handle" style={{ left: `${pos}%` }} aria-hidden="true" />
+        <input
+          className="case-compare-range"
+          type="range"
+          min={0}
+          max={100}
+          value={pos}
+          onChange={(e) => setPos(Number(e.target.value))}
+          aria-label="Drag to compare the before and after states"
+        />
+      </div>
+      <p className="case-compare-caption">{comparison.caption}</p>
+    </section>
+  );
+}
+
 export type CaseImageProps = { src: string; alt: string; className?: string };
 
 /** Dependency-free image for the pre-render: no state, no effects, no router. */
@@ -122,6 +158,8 @@ export function CaseStudyBody({
           ))}
         </div>
       </section>
+
+      {cs.comparison && <BeforeAfter comparison={cs.comparison} />}
 
       {cs.video && (
         <div className="case-video">

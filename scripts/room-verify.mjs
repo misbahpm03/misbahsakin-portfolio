@@ -102,13 +102,15 @@ const findToy = async (page) => {
   await stableLabelBox(page); // camera at home, not mid-flight
   const { labels, phone } = await page.evaluate(() => {
     const nodes = [...document.querySelectorAll('.room-label')];
+    // A label's text now includes its hover hint, so match the section name.
+    const sectionOf = (el) => (el.getAttribute('aria-label') || el.textContent).split('.')[0].trim();
     const centre = (el) => {
       const r = el.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     };
     return {
       labels: nodes.map(centre),
-      phone: centre(nodes.find((el) => el.textContent.trim() === 'Contact')),
+      phone: centre(nodes.find((el) => sectionOf(el) === 'Contact')),
     };
   });
   for (let dy = -30; dy <= 90; dy += 20) {
@@ -125,9 +127,18 @@ const findToy = async (page) => {
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
 
+// The room now runs a one-time guided tour on a fresh visit. These interaction
+// checks assume the visitor is in control from the first frame, so mark the
+// tour as already seen. The tour itself is checked separately below.
+const newPage = async (options) => {
+  const page = await browser.newPage(options);
+  await page.addInitScript(() => localStorage.setItem('room-tour', 'seen'));
+  return page;
+};
+
 /* ---- desktop ---- */
 {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 850 }, deviceScaleFactor: 2 });
+  const page = await newPage({ viewport: { width: 1440, height: 850 }, deviceScaleFactor: 2 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -283,7 +294,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
 /* ---- mobile ---- */
 {
-  const m = await browser.newPage({
+  const m = await newPage({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
   });
   await m.goto(URL, { waitUntil: 'load' });
@@ -309,7 +320,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
 /* ---- reduced motion ---- */
 {
-  const r = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const r = await newPage({ viewport: { width: 1280, height: 800 } });
   await r.emulateMedia({ reducedMotion: 'reduce' });
   await r.goto(URL, { waitUntil: 'load' });
   await ready(r);
@@ -350,7 +361,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
 /* ---- the desk toy: play, not navigation ---- */
 {
-  const p = await browser.newPage({ viewport: { width: 1440, height: 850 }, deviceScaleFactor: 2 });
+  const p = await newPage({ viewport: { width: 1440, height: 850 }, deviceScaleFactor: 2 });
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
@@ -373,7 +384,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
 /* ---- the book: a link to the live portfolio, not an eleventh section ---- */
 {
-  const p = await browser.newPage({ viewport: { width: 1440, height: 850 } });
+  const p = await newPage({ viewport: { width: 1440, height: 850 } });
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
@@ -403,7 +414,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
 /* ---- no WebGL ---- */
 {
-  const n = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const n = await newPage({ viewport: { width: 1280, height: 900 } });
   await n.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = function () { return null; };
   });
@@ -419,7 +430,7 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
 
 /* ---- effects forced off: the low-GPU path must still render ---- */
 {
-  const lo = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const lo = await newPage({ viewport: { width: 1280, height: 800 } });
   const loErrors = [];
   lo.on('pageerror', (e) => loErrors.push(e.message));
   await lo.goto(URL + '?fx=0', { waitUntil: 'load' });
@@ -428,6 +439,57 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsaf
      loErrors.join(' | '));
   await lo.screenshot({ path: `${OUT}-nofx.png` });
   await lo.close();
+}
+
+/* ---- engagement: one-time tour, progress, copy link, comparison ---- */
+{
+  // A genuinely fresh visit, without the seed above.
+  const fresh = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errs = [];
+  fresh.on('pageerror', (e) => errs.push(e.message));
+  fresh.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await fresh.goto(URL, { waitUntil: 'load' });
+  await fresh.locator('.room-tour').waitFor({ state: 'visible', timeout: 15000 });
+  ok('tour starts on a first visit', await fresh.locator('.room-tour').count() === 1);
+  // A tour stop pans and highlights — it must not open a drawer or navigate.
+  await fresh.waitForTimeout(2400);
+  ok('tour highlights without opening a section',
+     (await fresh.locator('.room-sheet.is-open').count()) === 0 &&
+       new globalThis.URL(fresh.url()).pathname === '/', fresh.url());
+  await fresh.locator('.room-tour button').click();
+  ok('tour can be skipped', await fresh.locator('.room-tour').count() === 0);
+  await fresh.reload({ waitUntil: 'load' });
+  await fresh.waitForTimeout(1800);
+  ok('tour does not replay', await fresh.locator('.room-tour').count() === 0);
+  // The tour already counts a couple of stops, so assert the trail grows.
+  const before = await fresh.locator('.room-progress-label').innerText();
+  await fresh.locator('.room-label', { hasText: 'Projects' }).click();
+  await section(fresh, 'Projects');
+  const after = await fresh.locator('.room-progress-label').innerText();
+  ok('progress trail follows exploration', before !== after, `${before} -> ${after}`);
+  await fresh.locator('.room-copy').click();
+  await fresh.waitForFunction(
+    () => document.querySelector('.room-copy')?.textContent.toLowerCase().includes('copied'),
+    null,
+    { timeout: 10000 },
+  );
+  ok('copy link confirms', true);
+  ok('engagement flow raises no errors', errs.length === 0, errs.join(' | '));
+  await fresh.close();
+}
+
+{
+  const c = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await c.goto(`${URL}work/sheba-pay`, { waitUntil: 'load' });
+  await c.locator('.case-compare').waitFor({ state: 'visible', timeout: 15000 });
+  ok('comparison is labelled illustrative',
+     (await c.locator('.case-compare-head small').innerText()).toLowerCase().includes('illustrative'));
+  const before = c.locator('.case-compare-side.is-before');
+  const a = await before.getAttribute('style');
+  await c.locator('.case-compare-range').fill('20');
+  const b = await before.getAttribute('style');
+  ok('comparison slider moves', a !== b, `${a} -> ${b}`);
+  await c.close();
 }
 
 await browser.close();

@@ -1208,3 +1208,346 @@
     transform: none;
   }
 }
+
+/* ---- engagement additions: progress, tour, hints, copy link ---- */
+.room-progress {
+  position: absolute;
+  top: 116px;
+  left: 32px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+.room-progress-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label-ink);
+  opacity: 0.75;
+}
+.room-progress-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+.room-progress-dots i {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--label-line);
+  border-radius: 50%;
+  background: transparent;
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+.room-progress-dots i.is-on {
+  background: var(--amber);
+  border-color: var(--amber);
+  box-shadow: 0 0 8px rgba(240, 180, 87, 0.5);
+}
+.room-progress-go {
+  padding: 4px 9px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: #1a1206;
+  background: var(--amber);
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.room-progress-go:focus-visible,
+.room-tour button:focus-visible,
+.room-copy:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.room-tour {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 9px 7px 14px;
+  background: rgba(8, 13, 16, 0.86);
+  border: 1px solid var(--label-line);
+  border-radius: 999px;
+  color: var(--chalk);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.room-tour button {
+  padding: 5px 12px;
+  color: #1a1206;
+  background: var(--amber);
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* The hover hint sits below an in-room label, out of the label's own box. */
+.room-label {
+  position: relative;
+}
+.room-hint {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 50%;
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 9px;
+  transform: translate(-50%, -4px);
+  background: rgba(8, 13, 16, 0.94);
+  border: 1px solid rgba(237, 233, 224, 0.24);
+  border-radius: 3px;
+  /* A dark tooltip must keep light text in both themes — --label-ink is dark
+     in day mode, which made these unreadable. */
+  color: #F2EEE4;
+  font-size: 10px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+}
+.room-label:hover .room-hint,
+.room-label:focus-visible .room-hint {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+/* A chip explains what the tool was actually used for. */
+.room-chip {
+  position: relative;
+}
+.chip-note {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: 210px;
+  padding: 7px 10px;
+  transform: translate(-50%, 3px);
+  background: #16232a;
+  color: #ede9e0;
+  border-radius: 3px;
+  font-family: var(--body);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  z-index: 3;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+}
+.room-chip:hover .chip-note,
+.room-chip:focus-visible .chip-note {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.room-copy {
+  display: inline-block;
+  margin: 22px 0 0;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: none;
+  border: 1px solid rgba(22, 35, 42, 0.3);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+/* Floor tooltip for the whiteboard bars. */
+.room-tip {
+  padding: 6px 10px;
+  background: rgba(8, 13, 16, 0.9);
+  border: 1px solid var(--label-line);
+  border-radius: 3px;
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .room-progress {
+    top: auto;
+    bottom: 84px;
+    left: 16px;
+    gap: 8px;
+  }
+  .room-tour {
+    top: auto;
+    bottom: 128px;
+  }
+  .room-hint,
+  .chip-note {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-progress-dots i,
+  .room-hint,
+  .chip-note {
+    transition: none;
+  }
+}
+
+/* ---- illustrative before/after comparison ---- */
+.case-compare {
+  margin-top: 34px;
+}
+.case-compare-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.case-compare-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 20px;
+}
+.case-compare-head small {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rust);
+}
+.case-compare-stage {
+  position: relative;
+  height: 190px;
+  margin-top: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(22, 35, 42, 0.18);
+  border-radius: 3px;
+  background: #e7e0d2;
+}
+.case-compare-side {
+  position: absolute;
+  inset: 0;
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+.case-compare-side p {
+  margin: 0;
+  padding-left: 16px;
+  position: relative;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.case-compare-side p::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.case-compare-side.is-before {
+  color: #5f3b2f;
+  background: repeating-linear-gradient(135deg, #d9cdbc 0 10px, #d4c7b4 10px 20px);
+}
+.case-compare-side.is-after {
+  color: #1e2a31;
+  background: linear-gradient(135deg, #f2eee4 0%, #dfe8e6 100%);
+}
+.case-compare-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--rust);
+  pointer-events: none;
+}
+.case-compare-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.case-compare-range:focus-visible + .case-compare-caption,
+.case-compare-stage:focus-within {
+  outline: 2px solid var(--rust);
+  outline-offset: 2px;
+}
+.case-compare-caption {
+  margin: 10px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+/* The plane's note can be dismissed, and follows the plane around the room. */
+.room-tip.is-dismissable {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 10px 10px 13px;
+  line-height: 1.5;
+}
+.room-tip.is-dismissable button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--amber);
+  background: transparent;
+  border: 1px solid rgba(240, 180, 87, 0.5);
+  border-radius: 50%;
+  font-size: 11px;
+  cursor: pointer;
+}
+.room-tip.is-dismissable button:hover {
+  background: var(--amber);
+  color: #1a1206;
+}
+.room-tip.is-dismissable button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* The Html wrapper disables pointer events; the note's cross needs them back. */
+.room-tip.is-dismissable {
+  pointer-events: auto;
+}

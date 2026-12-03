@@ -260,6 +260,19 @@ export function QuickRead() {
   );
 }
 
+const VISITED_KEY = 'room-visited';
+const TOUR_KEY = 'room-tour';
+
+function readVisited(): SectionId[] {
+  try {
+    const raw = localStorage.getItem(VISITED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => id in SECTIONS) : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function RoomPortfolio() {
   // The URL is the source of truth for which section is open. Keeping it in
   // component state as well would mean two things to hold in sync, and the
@@ -281,6 +294,70 @@ export default function RoomPortfolio() {
   const [webgl, setWebgl] = React.useState<boolean | null>(null);
   const lastTrigger = React.useRef<HTMLElement | null>(null);
   const root = React.useRef<HTMLDivElement>(null);
+
+  // Visited sections light up a small trail in the header. It is a nudge to
+  // explore, not a score: nothing is hidden and there is no reward beyond it.
+  const [visited, setVisited] = React.useState<SectionId[]>(() =>
+    typeof window === 'undefined' ? [] : readVisited(),
+  );
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(VISITED_KEY, JSON.stringify(visited));
+    } catch {
+      /* a blocked store just means the trail resets next time */
+    }
+  }, [visited]);
+
+  // A one-time guided tour, started shortly after a first visit to the room.
+  const [tourStep, setTourStep] = React.useState<number | null>(null);
+  // Which object the tour is looking at. Deliberately separate from `active`:
+  // a tour stop highlights and pans, but never opens a drawer or changes URL.
+  const [tourFocus, setTourFocus] = React.useState<SectionId | null>(null);
+  const tourTimer = React.useRef<number | null>(null);
+  const stopTour = React.useCallback(() => {
+    if (tourTimer.current !== null) {
+      window.clearTimeout(tourTimer.current);
+      tourTimer.current = null;
+    }
+    setTourStep(null);
+    setTourFocus(null);
+    try {
+      localStorage.setItem(TOUR_KEY, 'seen');
+    } catch {
+      /* no store: the tour simply may run again */
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (webgl !== true || active || briefOpen || pathname !== '/') return;
+    let seen = false;
+    try {
+      seen = localStorage.getItem(TOUR_KEY) === 'seen';
+    } catch {
+      seen = false;
+    }
+    if (seen) return;
+    const timer = window.setTimeout(() => setTourStep(0), 800);
+    return () => window.clearTimeout(timer);
+  }, [webgl, active, briefOpen, pathname]);
+
+  React.useEffect(() => {
+    if (tourStep === null) return;
+    if (tourStep >= SECTION_ORDER.length) {
+      stopTour();
+      return;
+    }
+    const id = SECTION_ORDER[tourStep];
+    setVisited((current) => (current.includes(id) ? current : [...current, id]));
+    setTourFocus(id);
+    tourTimer.current = window.setTimeout(
+      () => setTourStep((step) => (step === null ? null : step + 1)),
+      2000,
+    );
+    return () => {
+      if (tourTimer.current !== null) window.clearTimeout(tourTimer.current);
+    };
+  }, [tourStep, stopTour]);
 
   React.useEffect(() => setWebgl(hasWebGL()), []);
 
@@ -324,10 +401,12 @@ export default function RoomPortfolio() {
 
   const open = React.useCallback(
     (id: SectionId) => {
+      stopTour(); // any deliberate choice ends the guided tour
       setTouched(true);
+      setVisited((current) => (current.includes(id) ? current : [...current, id]));
       navigate('/' + SECTIONS[id].slug);
     },
-    [navigate],
+    [navigate, stopTour],
   );
 
   React.useEffect(() => {
@@ -340,12 +419,13 @@ export default function RoomPortfolio() {
   }, [active]);
 
   const close = React.useCallback(() => {
+    stopTour();
     navigate('/');
     // Never leave focus inside the closed drawer: it is aria-hidden, and a
     // stranded focus swallows the arrow keys that walk the room.
     (lastTrigger.current ?? root.current)?.focus();
     lastTrigger.current = null;
-  }, [navigate]);
+  }, [navigate, stopTour]);
 
   // Arrow keys walk the room; Escape leaves whatever you are looking at.
   React.useEffect(() => {
@@ -390,6 +470,7 @@ export default function RoomPortfolio() {
         <React.Suspense fallback={<RoomLoading />}>
           <Room
             active={active}
+            tourFocus={tourFocus}
             onOpen={open}
             onDismiss={close}
             reducedMotion={reducedMotion}
@@ -403,10 +484,41 @@ export default function RoomPortfolio() {
         <HeaderActions
           theme={theme}
           onToggle={toggleTheme}
-          onContact={() => setBriefOpen(true)}
+          onContact={() => {
+            stopTour();
+            setBriefOpen(true);
+          }}
           inRoom
         />
       </header>
+
+      <div className="room-progress" aria-live="polite">
+        <span className="room-progress-label">
+          {visited.length === SECTION_ORDER.length
+            ? 'You’ve seen the whole room'
+            : `${visited.length} / ${SECTION_ORDER.length} explored`}
+        </span>
+        <span className="room-progress-dots" aria-hidden="true">
+          {SECTION_ORDER.map((id) => (
+            <i key={id} className={visited.includes(id) ? 'is-on' : undefined} />
+          ))}
+        </span>
+        {visited.length === SECTION_ORDER.length && (
+          <button className="room-progress-go" onClick={() => open('phone')}>
+            Say hello →
+          </button>
+        )}
+      </div>
+
+      {tourStep !== null && (
+        <div className="room-tour" role="status">
+          <span>
+            Now looking at: {tourFocus ? SECTIONS[tourFocus].title : 'the room'} ·{' '}
+            {Math.min(tourStep + 1, SECTION_ORDER.length)} / {SECTION_ORDER.length}
+          </span>
+          <button onClick={stopTour}>Skip tour</button>
+        </div>
+      )}
 
       <p className={`room-cue${touched ? ' is-hidden' : ''}`}>
         Drag to look around · click any object · ← → to walk through

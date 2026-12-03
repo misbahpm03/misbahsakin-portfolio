@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import type { Block, Section } from './content';
+import { TOOL_NOTES, type Block, type Section } from './content';
 import { LOGOS } from './logos';
 
 /**
@@ -11,15 +11,42 @@ function Chip({ label, plain = false }: { label: string; plain?: boolean }) {
   // The marks are aria-hidden, so they say nothing to a crawler while roughly
   // doubling the size of every pre-rendered page. Text-only on that path.
   const logo = plain ? undefined : LOGOS[label];
+  const note = plain ? undefined : TOOL_NOTES[label];
   return (
-    <span className={`room-chip${logo ? ' has-logo' : ''}`}>
+    <span className={`room-chip${logo ? ' has-logo' : ''}`} title={note}>
       {logo && (
         <svg className="room-chip-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d={logo.path} fill={`#${logo.hex}`} />
         </svg>
       )}
       {label}
+      {note && <span className="chip-note" aria-hidden="true">{note}</span>}
     </span>
+  );
+}
+
+/** Makes the section's own URL easy to share, without leaving the room. */
+function CopyLink({ slug, tabIndex }: { slug: string; tabIndex?: number }) {
+  const [done, setDone] = React.useState(false);
+  const copy = async () => {
+    const url = `${window.location.origin}/${slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const input = document.createElement('input');
+      input.value = url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      input.remove();
+    }
+    setDone(true);
+    window.setTimeout(() => setDone(false), 1800);
+  };
+  return (
+    <button className="room-copy" type="button" onClick={copy} tabIndex={tabIndex}>
+      {done ? 'Link copied' : 'Copy link to this section'}
+    </button>
   );
 }
 
@@ -236,6 +263,7 @@ export function Panel({
           <p className="room-eyebrow">{section.object}</p>
           <h2 id="room-sheet-title">{section.title}</h2>
           <Blocks blocks={section.blocks} onBrief={onBrief} tabIndex={open ? 0 : -1} />
+          <CopyLink slug={section.slug} tabIndex={open ? 0 : -1} />
           {(prev || next) && (
             <nav className="room-steps" aria-label="More sections">
               {prev && (

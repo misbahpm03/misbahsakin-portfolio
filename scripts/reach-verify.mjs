@@ -53,7 +53,7 @@ const settled = (page) =>
 {
   const home = read('build/index.html');
   const cv = read('build/cv/index.html');
-  ok('/cv prerenders the CV', cv.includes('Product manager, B2B and fintech') && cv.length > home.length - 2000);
+  ok('/cv prerenders the CV', cv.includes('How I work') && cv.length > home.length - 2000);
 
   // The case study title used to be wrapped around the generic CV body. Both
   // the metadata and the readable markup must describe the same work.
@@ -119,7 +119,9 @@ const settled = (page) =>
 /* ---- the URLs actually work in a browser ---- */
 {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
+  // Skip the one-time tour: these checks drive the room themselves.
   const page = await browser.newPage({ viewport: { width: 1440, height: 850 }, reducedMotion: 'no-preference' });
+  await page.addInitScript(() => localStorage.setItem('room-tour', 'seen'));
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
 

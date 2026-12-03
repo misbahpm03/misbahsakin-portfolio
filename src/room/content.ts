@@ -48,6 +48,55 @@ export type SectionId =
 /** The deployed portfolio. Shared by the book object and the SEO build. */
 export const SITE_URL = 'https://misbahsakin.vercel.app';
 
+/** One line shown under each object's label while it is hovered or focused. */
+export const HINTS: Record<SectionId, string> = {
+  laptop: 'How I work — and what I own end to end.',
+  whiteboard: 'Four roles on a real timeline. Hover a bar for the dates.',
+  corkboard: 'Fourteen products, one case study each.',
+  pegboard: 'The tools I reach for every day.',
+  shelf: 'A few numbers I am proud of.',
+  bookcase: 'Where the foundation came from.',
+  camera: 'Six years behind the camera before product.',
+  polaroids: 'People I organised with. Click a photo to flip it.',
+  phone: 'The fastest way to reach me.',
+};
+
+/** The short note written on the back of each polaroid. */
+export const POLAROID_NOTES: Record<string, string> = {
+  'HULT PRIZE': 'Campus chapter — a business idea competition I helped organise.',
+  IEEE: 'Student branch work: events, volunteers, and a lot of late nights.',
+  BANGLALINK: 'Campus ambassador — talks, drives and on-ground coordination.',
+  JOYODDHONEY: 'Festival committee — the first event I helped run at scale.',
+  'PITHA UTSHAB': 'One of the biggest student festivals I worked on.',
+  SPRIHA: 'Volunteer team — 500+ people through a single event.',
+};
+
+/** A one-line "what I used it for" shown when a tool chip is hovered. */
+export const TOOL_NOTES: Record<string, string> = {
+  JIRA: 'Sprint planning, backlog health and release tracking.',
+  ClickUp: 'Task and doc tracking for cross-functional delivery.',
+  Notion: 'PRDs, meeting notes and the team knowledge base.',
+  Figma: 'Wireframes, design review and handoff to engineering.',
+  Miro: 'Workshops, journey maps and rough-then-structured ideas.',
+  Trello: 'Lightweight boards for small delivery work.',
+  Confluence: 'Decision records and product documentation.',
+  GitHub: 'Issue triage and release coordination with engineering.',
+  Postman: 'API checks while validating requirements.',
+  Superset: 'Dashboards for product health and reporting.',
+  Claude: 'Drafting, summarising and pressure-testing requirements.',
+  Cursor: 'Small scripts and data wrangling during discovery.',
+  Gemini: 'Research summaries and first-pass analysis.',
+  'Google AI Studio': 'Prototyping AI-assisted product ideas.',
+  'GitHub Copilot': 'Faster review of routine code changes.',
+  Perplexity: 'Source-checking and quick competitive research.',
+  'DaVinci Resolve': 'Editing the films that came before product.',
+  'Power BI': 'Reporting dashboards for stakeholders.',
+  SQL: 'Pulling the numbers behind a product decision.',
+};
+
+export const EASTER_EGG_FACT =
+  'I directed the feature film that won Best Feature at ANIMATIBA 2021 in Curitiba, Brazil.';
+
 export const PROFILE = {
   name: 'Md Misbahul Islam',
   role: 'Product Manager',
@@ -63,7 +112,7 @@ export const SECTIONS: Record<SectionId, Section> = {
   laptop: {
     id: 'laptop',
     object: 'The laptop',
-    title: 'Product manager, B2B and fintech',
+    title: 'Product manager',
     slug: 'about',
     blurb:
       'Product manager for SaaS and fintech in Dhaka, with a QA background and two years owning delivery end to end.',
@@ -435,11 +484,11 @@ export const SECTIONS: Record<SectionId, Section> = {
     title: 'Creative & film',
     slug: 'creative',
     blurb:
-      'Six years of design, motion graphics and film before product — including an ANIMATIBA Brazil best feature film award.',
+      'Six years of design, motion graphics and film before product — including directing the feature film that won Best Feature at ANIMATIBA Brazil.',
     blocks: [
       {
         kind: 'lede',
-        text: 'Six years of design and film before product management. It is why I can sit in a room with designers and be useful rather than decorative — and why an award-winning feature film is on this CV next to a payment platform.',
+        text: 'Six years of design and film before product management. It is why I can sit in a room with designers and be useful rather than decorative — and why a feature film I directed is on this CV next to a payment platform.',
       },
       {
         kind: 'entry',
@@ -463,8 +512,9 @@ export const SECTIONS: Record<SectionId, Section> = {
       },
       {
         kind: 'entry',
-        title: 'Best Feature Film',
+        title: 'Best Feature Film — director',
         when: 'ANIMATIBA 2021 · Festival Internacional de Animação de Curitiba, Brazil',
+        body: 'I directed the feature film that won the award.',
       },
       {
         kind: 'entry',
@@ -604,6 +654,15 @@ export type CaseStudy = {
   /** generated art by default; point at real screenshots when available */
   gallery: { src: string; alt: string }[];
   video?: string;
+  /**
+   * Illustrative before/after comparison, drawn from the metrics above.
+   * It is not a screenshot; the UI labels it as an illustration.
+   */
+  comparison?: {
+    before: string[];
+    after: string[];
+    caption: string;
+  };
 };
 
 export const CASE_STUDIES: CaseStudy[] = [
@@ -629,6 +688,11 @@ export const CASE_STUDIES: CaseStudy[] = [
       { value: '30%', label: 'fewer processing issues' },
     ],
     stack: ['Fintech', 'Payments', 'JIRA', 'Agile Delivery'],
+    comparison: {
+      before: ['Transactions split across queues', 'Manual reconciliation', 'No shared reliability view'],
+      after: ['One transaction platform', '99.9% reliability', '30% fewer processing issues'],
+      caption: 'Illustrative before / after — drawn from the measured outcome.',
+    },
     cover: '/work/sheba-pay/cover.svg',
     gallery: [
       { src: '/work/sheba-pay/01.svg', alt: 'Sheba Pay — abstract system map' },
@@ -654,6 +718,11 @@ export const CASE_STUDIES: CaseStudy[] = [
       { value: '10+', label: 'operational workflows' },
     ],
     stack: ['B2B SaaS', 'Access control', 'Workflow design'],
+    comparison: {
+      before: ['Employee tools in separate silos', 'Permissions handled ad hoc', 'No shared workflow view'],
+      after: ['One workspace for 10,000+ users', 'Role-based access control', '10+ operational workflows'],
+      caption: 'Illustrative before / after — drawn from the measured outcome.',
+    },
     cover: '/work/sheba-manager/cover.svg',
     gallery: [
       { src: '/work/sheba-manager/01.svg', alt: 'Sheba Manager — abstract system map' },
@@ -677,6 +746,11 @@ export const CASE_STUDIES: CaseStudy[] = [
       { value: '65%', label: 'more efficient reporting' },
     ],
     stack: ['Research', 'Analytics', 'Data visualisation'],
+    comparison: {
+      before: ['Study data in spreadsheets', 'Reporting built by hand', 'Slow turnaround to decisions'],
+      after: ['12 scoped visualisation modules', 'One place to measure results', '65% more efficient reporting'],
+      caption: 'Illustrative before / after — drawn from the measured outcome.',
+    },
     cover: '/work/graphoskop/cover.svg',
     gallery: [
       { src: '/work/graphoskop/01.svg', alt: 'Graphoskop — abstract system map' },
