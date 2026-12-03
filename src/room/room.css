@@ -1273,10 +1273,12 @@
   align-items: center;
   gap: 14px;
   padding: 7px 9px 7px 14px;
-  background: rgba(8, 13, 16, 0.86);
-  border: 1px solid var(--label-line);
+  background: rgba(8, 13, 16, 0.92);
+  /* --chalk is dark ink in day mode, which made this text vanish on the dark
+     pill. A fixed light colour reads in both themes. */
+  border: 1px solid rgba(237, 233, 224, 0.24);
   border-radius: 999px;
-  color: var(--chalk);
+  color: #F2EEE4;
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.14em;
