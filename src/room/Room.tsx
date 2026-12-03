@@ -565,42 +565,68 @@ function WallClock() {
  * ------------------------------------------------------------------ */
 
 function CautionBoard() {
+  const C = usePalette();
   const title = CAUTION_BOARD.title.split('\n');
   const footer = CAUTION_BOARD.footer.split('\n');
+  // A lamp-lit night room needs the sign to carry its own light; in day it
+  // should just be paper-bright, not glowing.
+  const glow = C.lampOn ? 0.75 : 0.15;
   return (
     <group position={[2.4, 0, 0.6]} rotation={[0, -0.42, 0]}>
-      {/* two splayed legs, so it reads as a folding A-frame from the side */}
-      {/* the face stays upright so its printing is never buried in the panel */}
-      <Box position={[0, 0.48, 0.09]} size={[0.5, 0.92, 0.024]} color="#F2C400" emissive="#8A6A00" emissiveIntensity={0.3} shadow />
-      <Box position={[0, 0.48, -0.13]} rotation={[-0.26, 0, 0]} size={[0.5, 0.92, 0.024]} color="#E0B000" emissive="#7A5A00" emissiveIntensity={0.25} />
-      <Box position={[-0.24, 0.02, 0.13]} size={[0.1, 0.04, 0.1]} color="#D9A800" />
-      <Box position={[0.24, 0.02, 0.13]} size={[0.1, 0.04, 0.1]} color="#D9A800" />
-      {/* the handle: two uprights leaving a gap at the top */}
-      <Box position={[-0.14, 0.96, 0.09]} size={[0.045, 0.08, 0.024]} color="#F2C400" />
-      <Box position={[0.14, 0.96, 0.09]} size={[0.045, 0.08, 0.024]} color="#F2C400" />
-      <Box position={[0, 1.0, 0.09]} size={[0.32, 0.025, 0.024]} color="#F2C400" />
+      {/* One board, one printed face. The folding A-frame is suggested by a
+          slim pair of rear struts, not a second full panel. */}
+      <Box
+        position={[0, 0.58, 0]}
+        size={[0.68, 1.1, 0.03]}
+        color="#FFD42A"
+        emissive="#FFBE00"
+        emissiveIntensity={glow}
+        shadow
+      />
+      {[-0.29, 0.29].map((x) => (
+        <Box
+          key={`strut-${x}`}
+          position={[x, 0.5, -0.24]}
+          rotation={[-0.32, 0, 0]}
+          size={[0.035, 1.0, 0.02]}
+          color="#C99B00"
+          emissive="#8A6A00"
+          emissiveIntensity={glow * 0.5}
+        />
+      ))}
+      <Box position={[-0.31, 0.025, 0.02]} size={[0.12, 0.05, 0.12]} color="#D9A800" />
+      <Box position={[0.31, 0.025, 0.02]} size={[0.12, 0.05, 0.12]} color="#D9A800" />
+      {/* a handle cut-out at the top, kept narrow so it reads as a hole */}
+      <Box position={[-0.17, 1.18, 0]} size={[0.05, 0.09, 0.03]} color="#FFD42A" />
+      <Box position={[0.17, 1.18, 0]} size={[0.05, 0.09, 0.03]} color="#FFD42A" />
+      <Box position={[0, 1.22, 0]} size={[0.39, 0.03, 0.03]} color="#FFD42A" />
 
       <group
-        position={[0, 0, 0.108]}
+        position={[0, 0, 0.018]}
         onClick={(e) => e.stopPropagation()}
         onPointerOver={(e) => e.stopPropagation()}
       >
-        <Ink position={[0, 0.82, 0]} size={0.052} color="#141414" anchorX="center">
+        <Ink position={[0, 1.0, 0]} size={0.075} color="#141414" anchorX="center">
           {CAUTION_BOARD.headline}
         </Ink>
-        <mesh position={[0, 0.56, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <ringGeometry args={[0.075, 0.095, 3]} />
+        <mesh position={[0, 0.71, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <ringGeometry args={[0.11, 0.135, 3]} />
           <meshBasicMaterial color="#D9362B" side={THREE.DoubleSide} />
         </mesh>
-        <Box position={[0, 0.55, 0.002]} size={[0.012, 0.05, 0.002]} color="#D9362B" edge={false} />
-        <Box position={[0.018, 0.55, 0.002]} rotation={[0, 0, -0.5]} size={[0.008, 0.045, 0.002]} color="#D9362B" edge={false} />
+        {/* the little worker and broom, kept inside the triangle */}
+        <mesh position={[0.015, 0.7, 0.002]}>
+          <sphereGeometry args={[0.014, 8, 6]} />
+          <meshBasicMaterial color="#D9362B" />
+        </mesh>
+        <Box position={[0.015, 0.66, 0.002]} size={[0.008, 0.045, 0.002]} color="#D9362B" edge={false} />
+        <Box position={[0.04, 0.65, 0.002]} rotation={[0, 0, -0.6]} size={[0.006, 0.06, 0.002]} color="#D9362B" edge={false} />
         {title.map((line, i) => (
-          <Ink key={`title-${i}`} position={[0, 0.36 - i * 0.075, 0]} size={0.042} color="#141414" anchorX="center">
+          <Ink key={`title-${i}`} position={[0, 0.42 - i * 0.09, 0]} size={0.055} color="#141414" anchorX="center">
             {line}
           </Ink>
         ))}
         {footer.map((line, i) => (
-          <Ink key={`footer-${i}`} position={[0, 0.16 - i * 0.065, 0]} size={0.032} color="#141414" anchorX="center">
+          <Ink key={`footer-${i}`} position={[0, 0.15 - i * 0.075, 0]} size={0.042} color="#141414" anchorX="center">
             {line}
           </Ink>
         ))}
